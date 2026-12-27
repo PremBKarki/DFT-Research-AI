@@ -13,6 +13,8 @@ EV_TO_KJ_MOL = 96.48533212
 _VALUE = re.compile(r"^\s*(GGA|METAGGA|LHFCALC|AEXX|IVDW|LEXCH|LSORBIT|LVHAR)\s*=\s*(\S+)")
 _NO_META = ("F", "FALSE", "--", "NONE")  # VASP versions write "no meta-GGA" differently
 _NUMBERS = re.compile(r"[-+]?\d+\.\d+")
+_GGA = {"PE": "PBE", "PS": "PBEsol", "RP": "RPBE", "91": "PW91", "CA": "LDA"}
+_VDW = {"1": "D2", "10": "D2", "11": "D3", "12": "D3(BJ)", "20": "TS"}
 
 
 @dataclass
@@ -57,6 +59,29 @@ class Total:
         return math.hypot(
             a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
         )
+
+
+def method_name(run: Total) -> str:
+    """Describe the method in the usual words, e.g. PBE + U (Sc: 3 eV) + D3, 520 eV."""
+    settings = run.settings
+    gga, _, exchange = settings["functional"].removeprefix("GGA ").partition(", LEXCH ")
+    base = _GGA.get(gga.upper()) or (
+        {"8": "PBE", "2": "LDA"}.get(exchange) if gga in ("--", "?") else None
+    )
+    base = base or settings["functional"]
+    if settings["meta-GGA"] != "F":
+        base = settings["meta-GGA"]
+    if settings["hybrid"] != "no":
+        base = f"hybrid functional ({base}, AEXX {settings['hybrid']})"
+    parts = [base]
+    if hubbard := [f"{element}: {u:g} eV" for element, u in run.hubbard.items() if u]:
+        parts.append(f"U ({', '.join(hubbard)})")
+    if (vdw := settings["van der Waals (IVDW)"]) != "0":
+        parts.append(_VDW.get(vdw, f"IVDW {vdw}"))
+    if settings["spin-orbit coupling"].strip(".").upper().startswith("T"):
+        parts.append("SOC")
+    cutoff = settings["ENCUT (eV)"]
+    return " + ".join(parts) + (f", {cutoff:g} eV" if cutoff else "")
 
 
 def read_total(folder: Path, name: str | None = None) -> Total:

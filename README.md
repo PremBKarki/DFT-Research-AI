@@ -60,6 +60,14 @@ contains only public example files and never uses AI. How to publish it: [docs/O
 - **VASP Workspace:** check a calculation for common problems, and prepare INCAR, KPOINTS and
   POSCAR templates (relaxation, static, DOS, band structure, elastic constants, optics). Copy calculation folders into `data/calculations`, or upload the files.
 - **Quantum ESPRESSO Workspace:** check `pw.x` outputs and prepare input templates.
+- **Complete setup** (tab in both workspaces): a ZIP with all input files and one `run.sh`, with the
+  structure and settings of one of your VASP calculations. Steps: lattice scan of a layer (VASP),
+  relaxation, static run, DOS, bands and optics (VASP). `run.sh` stops at the first failed step,
+  repeats nothing that is finished and overwrites no output. The app does not start it.
+  You need a computer with VASP and your licensed POTCAR files, or with Quantum ESPRESSO 7.1 or
+  newer and pseudopotentials. Limits: PBE-like functionals with U, D3 and collinear spin; hybrid
+  functionals and, for QE, spin-orbit coupling are refused. `run.sh` was tested with stand-in
+  programs, not with real VASP or QE.
 - **Structure Analysis:** lattice, symmetry, neighbour distances, layer thickness, vacuum, and
   primitive, conventional or supercells, from POSCAR, CONTCAR or CIF.
 - **VESTA Visualization:** export structures and spin densities for the VESTA program.
@@ -69,7 +77,7 @@ contains only public example files and never uses AI. How to publish it: [docs/O
 
   | Page | Needs | Gives |
   | --- | --- | --- |
-  | Electronic | `vasprun.xml`, `KPOINTS` for point names | Band structure, gap, DOS, PDOS |
+  | Electronic | `vasprun.xml`, or `EIGENVAL` and `DOSCAR` with `OUTCAR` and `POSCAR`; `KPOINTS` for point names; or from Quantum ESPRESSO `data-file-schema.xml`, `*.dos` and `*.pdos_atm#*` | Band structure, gap, DOS, PDOS |
   | Magnetic | `OUTCAR` (with `LORBIT = 11`) | Moments, comparison of configurations |
   | Mechanical | `OUTCAR` (`IBRION = 6`, `ISIF = 3`) or a typed matrix | Moduli, stability |
   | Dynamical | `band.yaml`, `total_dos.dat` from phonopy | Phonon bands, DOS, stability |
@@ -79,7 +87,7 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   For layers, elastic constants are given in N/m, and absorbance and 2D polarizability do not
   depend on the vacuum. Limits: spectra of metals lack the free-electron (Drude) part; the
   relaxation time in transport is your assumption; orbital-projected bands and band structures
-  split over several folders are not supported; Quantum ESPRESSO files are not read here.
+  split over several folders are not supported; from Quantum ESPRESSO, only structure, moment, bands and DOS are read.
 - **Energy pages:** energies come from `OUTCAR` files in `data/calculations`, or can be typed.
   Runs with different ENCUT, functional, POTCAR or U values are reported, because their energies
   must not be combined.

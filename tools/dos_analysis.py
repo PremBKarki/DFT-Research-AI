@@ -1,10 +1,11 @@
-"""Total and projected density of states from vasprun.xml."""
+"""Total and projected density of states from vasprun.xml or DOSCAR."""
 
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
+from tools import qe_files, vasp_text
 from tools.findings import Finding, good, warning
 from tools.vasp_reader import open_vasprun, run_settings
 
@@ -18,6 +19,7 @@ class Dos:
     projected: dict[str, dict[str, dict[str, np.ndarray]]]
     at_fermi: dict[str, float]  # states/eV/cell
     settings: dict = field(default_factory=dict)
+    source: str = "vasprun.xml"
 
     @property
     def polarization(self) -> float | None:
@@ -31,7 +33,7 @@ class Dos:
 def read_dos(folder: Path) -> Dos:
     path = folder / "vasprun.xml"
     if not path.is_file():
-        raise ValueError("vasprun.xml is needed for the density of states.")
+        return _from_text(folder)
     data = open_vasprun(path, dos=True)
     if getattr(data, "tdos", None) is None or data.efermi is None:
         raise ValueError("vasprun.xml has no density of states.")
@@ -56,6 +58,23 @@ def read_dos(folder: Path) -> Dos:
     )
 
 
+def _from_text(folder: Path) -> Dos:
+    if (folder / "DOSCAR").is_file():
+        source = "DOSCAR and OUTCAR"
+        run = vasp_text.read_run(folder)
+        settings = run.settings
+        energies, fermi, total, projected = vasp_text.read_doscar(folder, run)
+    elif any(folder.glob("*.dos")):
+        source, settings = "dos.x of Quantum ESPRESSO", qe_files.read_run(folder)["settings"]
+        energies, fermi, total, projected = qe_files.read_dos(folder)
+    else:
+        raise ValueError("vasprun.xml, or DOSCAR with OUTCAR and POSCAR, or the files of dos.x with "
+                         "data-file-schema.xml are needed for the density of states.")
+    energies = energies - fermi
+    at_fermi = {spin: float(np.interp(0.0, energies, values)) for spin, values in total.items()}
+    return Dos(energies, fermi, total, projected, at_fermi, settings, source)
+
+
 def _spins(densities: dict) -> dict[str, np.ndarray]:
     names = {1: "up", -1: "down"} if len(densities) == 2 else {1: "all"}
     return {names[int(spin)]: np.array(values) for spin, values in densities.items()}
@@ -73,13 +92,15 @@ def assess(dos: Dos) -> list[Finding]:
     if (value := dos.polarization) is not None and abs(value) > 0.01:
         found.append(good(f"Spin polarization at the Fermi energy: {100 * value:.0f} %."))
     if not dos.projected:
-        found.append(warning("The file has no projected DOS. Set LORBIT = 11 in INCAR."))
+        found.append(warning("There is no projected DOS. In VASP set LORBIT = 11; in Quantum "
+                             "ESPRESSO run projwfc.x."))
     else:
         found.append(warning("Projected DOS counts states inside spheres around the atoms, so its "
                              "sum is smaller than the total DOS."))
     step = float(np.median(np.diff(dos.energies)))
     if step > 0.05:
-        found.append(warning(f"The energy step is {step:.2f} eV. Increase NEDOS (e.g. 3001)."))
+        found.append(warning(f"The energy step is {step:.2f} eV. Use a finer grid (VASP: "
+                             "NEDOS = 3001; dos.x: DeltaE = 0.01)."))
     if dos.settings.get("ISMEAR") not in (-5, -4) and (dos.settings.get("SIGMA (eV)") or 0) > 0.1:
         found.append(warning("SIGMA is above 0.1 eV, which hides details of the DOS."))
     return found

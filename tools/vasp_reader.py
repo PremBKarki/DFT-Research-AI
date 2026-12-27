@@ -13,6 +13,8 @@ from tools.findings import Finding, good, problem, warning
 
 FILES = ("INCAR", "KPOINTS", "POSCAR", "CONTCAR", "OSZICAR", "OUTCAR", "vasprun.xml", "POTCAR")
 
+LAYER_STRESS = 1.0  # N/m; roughly 0.2 to 1 % strain in common 2D materials
+
 _PARAMETER = re.compile(
     r"\b(NELM|EDIFFG|EDIFF|NSW|IBRION|ISIF|ISPIN|ENCUT|ISMEAR|SIGMA)\s*=\s*"
     r"([-+]?\d*\.?\d+(?:[Ee][-+]?\d+)?)"
@@ -56,6 +58,7 @@ class Run:
     fermi: float | None = None  # eV
     max_force: float | None = None  # eV/angstrom
     pressure: float | None = None  # kB
+    stress: list[float] | None = None  # kB: xx, yy, zz, xy, yz, zx
     magnetization: float | None = None  # Bohr magneton per cell
     elapsed: float | None = None  # seconds
     messages: list[str] = field(default_factory=list)
@@ -115,6 +118,9 @@ def read_outcar(path: Path, movable: list | None = None) -> Run:
             elif "TOTAL-FORCE (eV/Angst)" in line:
                 forces = []
                 next(lines, None)  # dashed line
+            elif line.startswith("  in kB "):
+                values = [_number(word) for word in line.split()[2:]]
+                run.stress = values if len(values) == 6 and None not in values else None
             elif "external pressure =" in line:
                 run.pressure = _number(line.split("=")[1].split()[0])
             elif "number of electron " in line and "magnetization" in line:
@@ -293,6 +299,29 @@ def assess(run: Run) -> list[Finding]:
     return found
 
 
+def layer_stress(stress: list[float], structure) -> list[Finding]:
+    """Warn if a layer is stretched or compressed in its plane.
+
+    VASP averages the stress over the whole cell, so it shrinks as the vacuum grows. Stress times
+    cell height does not depend on the vacuum. A negative value means that the layer is stretched.
+    """
+    from tools.structure_analyzer import layer
+
+    thickness, vacuum = layer(structure)
+    if vacuum is None:
+        return []
+    plane = max(stress[:2], key=abs)  # kB
+    force = plane * (thickness + vacuum) * 0.01  # N/m, from 1 kB = 1e8 Pa and 1 angstrom = 1e-10 m
+    if abs(force) < LAYER_STRESS:
+        return []
+    change = "shrink" if force < 0 else "expand"
+    return [warning(f"An in-plane stress of {plane:.1f} kB ({force:.1f} N/m for this layer) remains: "
+                    f"the layer wants to {change}. Unless you strained it on purpose, a and b are "
+                    "not at equilibrium. Relax them, or scan them with the atoms relaxed at each "
+                    "step. With a low ENCUT, part of this stress can be an artefact (Pulay "
+                    "stress).")]
+
+
 def find_folders(
     root: Path, patterns: tuple[str, ...] = ("INCAR", "OSZICAR", "OUTCAR", "vasprun.xml")
 ) -> list[Path]:
@@ -338,6 +367,8 @@ def check_folder(folder: Path) -> dict:
                 findings.append(problem(f"{name}: {error}"))
     if runs:
         findings += assess(runs[0])
+        if runs[0].stress and (cell := structures.get("CONTCAR") or structure):
+            findings += layer_stress(runs[0].stress, cell)
     findings += _compare(runs, structure)
     potentials = read_potcar_summary(files["POTCAR"]) if "POTCAR" in files else []
     texts = {

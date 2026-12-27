@@ -5,7 +5,7 @@ from dataclasses import asdict
 import numpy as np
 import streamlit as st
 
-from tools import band_analysis, dos_analysis
+from tools import band_analysis, dos_analysis, qe_files
 from ui.components import (
     finish,
     pick_calculation,
@@ -31,12 +31,15 @@ def render() -> None:
 
 def _bands() -> None:
     picked = pick_calculation(
-        "bands", ("vasprun.xml", "KPOINTS"), band_analysis.read_bands, find=("vasprun.xml",)
+        "bands", ("vasprun.xml", "EIGENVAL", "OUTCAR", "KPOINTS", "CONTCAR", "POSCAR", "INCAR",
+                  qe_files.XML, "*.in"),
+        band_analysis.read_bands, find=("vasprun.xml", "EIGENVAL", qe_files.XML),
     )
     if picked is None:
         return
     name, files, bands = picked
     st.header(f"{bands.settings['formula']}: {name}")
+    st.caption(f"Read from {bands.source}.")
     fermi = st.number_input(
         "Fermi energy of the static run (eV, optional)", value=None, format="%.4f",
         help="Needed for metals: a band-structure run gives only a rough Fermi energy.",
@@ -96,7 +99,8 @@ def _bands() -> None:
         {
             "calculation": name, "files_sha256": files, "settings": bands.settings,
             "gap": asdict(gap), "fermi_eV": bands.fermi,
-            "fermi_source": "entered by user" if bands.fermi_given else "vasprun.xml",
+            "fermi_source": "entered by user" if bands.fermi_given else bands.source,
+            "source": bands.source,
             "gap_of_each_spin_eV": bands.spin_gaps, "electrons": bands.electrons,
             "path": [label for _, label in bands.ticks],
             "findings": [asdict(finding) for finding in findings],
@@ -110,11 +114,16 @@ def _point(k) -> str:
 
 
 def _dos() -> None:
-    picked = pick_calculation("dos", ("vasprun.xml",), dos_analysis.read_dos)
+    picked = pick_calculation(
+        "dos", ("vasprun.xml", "DOSCAR", "OUTCAR", "CONTCAR", "POSCAR", "INCAR",
+                *qe_files.FILES),
+        dos_analysis.read_dos, find=("vasprun.xml", "DOSCAR", "*.dos"),
+    )
     if picked is None:
         return
     name, files, dos = picked
     st.header(f"{dos.settings['formula']}: {name}")
+    st.caption(f"Read from {dos.source}.")
     findings = dos_analysis.assess(dos)
     show_findings(findings)
     show_values(
@@ -156,13 +165,14 @@ def _dos() -> None:
     if "down" in dos.total:
         st.caption("Spin down is drawn below zero. The values themselves are positive.")
     show_method(
-        "Energies are relative to the Fermi energy in vasprun.xml. Spin polarization at the Fermi "
+        "Energies are relative to the Fermi energy in the file. Spin polarization at the Fermi "
         "energy: $P = (N_\\uparrow - N_\\downarrow)/(N_\\uparrow + N_\\downarrow)$."
     )
     finish(
         "electronic_agent", "dos",
         {
             "calculation": name, "files_sha256": files, "settings": dos.settings,
+            "source": dos.source,
             "fermi_eV": dos.fermi, "dos_at_fermi_states_per_eV_cell": dos.at_fermi,
             "spin_polarization": dos.polarization,
             "projected_dos_at_fermi": dos_analysis.projected_at_fermi(dos),

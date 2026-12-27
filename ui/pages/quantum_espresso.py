@@ -4,25 +4,38 @@ from dataclasses import asdict
 
 import streamlit as st
 
+from core.config import get_settings
 from tools import qe_reader
-from ui.components import ask_agent, pick_structure, show_findings
+from tools.vasp_reader import find_folders
+from ui import job_setup
+from ui.components import ask_agent, pick_structure, show_findings, storage_errors
 
 
+@storage_errors
 def render() -> None:
     st.title("Quantum ESPRESSO Workspace")
-    check_tab, prepare_tab = st.tabs(["Check an output", "Prepare input"])
+    check_tab, prepare_tab, setup_tab = st.tabs(["Check an output", "Prepare input", "Complete setup"])
     with check_tab:
         _check()
     with prepare_tab:
         _prepare()
+    with setup_tab:
+        job_setup.render("qe")
 
 
 def _check() -> None:
+    root = get_settings().database_path.parent / "calculations"
+    folders = find_folders(root, ("pw.out",)) if root.exists() else []
+    folder = st.selectbox(
+        "Calculation", folders, index=None, key="qe_folder", placeholder="Folder with pw.out",
+        format_func=lambda path: str(path.relative_to(root)),
+    ) if folders else None
     upload = st.file_uploader("Output file of pw.x", key="qe_output")
-    if upload is None:
+    if upload is None and folder is None:
         return
+    data = upload.getvalue() if upload is not None else (folder / "pw.out").read_bytes()
     try:
-        run = qe_reader.read_output(upload.getvalue().decode("utf-8", errors="replace"))
+        run = qe_reader.read_output(data.decode("utf-8", errors="replace"))
     except ValueError as error:
         st.error(str(error))
         return

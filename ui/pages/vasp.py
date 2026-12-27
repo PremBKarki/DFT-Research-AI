@@ -7,6 +7,7 @@ import streamlit as st
 
 from tools import vasp_reader
 from tools.vasp_inputs import KINDS, make_band_kpoints, make_incar, make_kpoints
+from ui import job_setup
 from ui.components import (
     ask_agent,
     pick_calculation,
@@ -19,11 +20,13 @@ from ui.components import (
 @storage_errors
 def render() -> None:
     st.title("VASP Workspace")
-    check_tab, prepare_tab = st.tabs(["Check a calculation", "Prepare inputs"])
+    check_tab, prepare_tab, setup_tab = st.tabs(["Check a calculation", "Prepare inputs", "Complete setup"])
     with check_tab:
         _check()
     with prepare_tab:
         _prepare()
+    with setup_tab:
+        job_setup.render("vasp")
 
 
 def _check() -> None:

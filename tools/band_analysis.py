@@ -1,4 +1,4 @@
-"""Band structure and band gap from vasprun.xml.
+"""Band structure and band gap from vasprun.xml or EIGENVAL.
 
 The gap is found by counting electrons: with N electrons per cell, the N lowest states at
 every k-point are filled. This does not need the Fermi energy, which is unreliable in a
@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from tools import qe_files, vasp_text
 from tools.findings import Finding, good, warning
 from tools.vasp_reader import open_vasprun, run_settings
 
@@ -42,6 +43,7 @@ class Bands:
     spin_gaps: dict[str, float | None]  # gap of each spin around the Fermi energy
     settings: dict = field(default_factory=dict)
     fermi_given: bool = False  # entered by the user, from a static run
+    source: str = "vasprun.xml"
 
 
 def find_gap(
@@ -163,40 +165,26 @@ def _ticks(kpoints, distances, breaks, labels) -> list[tuple[float, str]]:
 
 
 def read_bands(folder: Path) -> Bands:
-    """Read vasprun.xml, and the point names from KPOINTS if it is there."""
-    path = folder / "vasprun.xml"
-    if not path.is_file():
-        raise ValueError("vasprun.xml is needed for the band structure.")
-    data = open_vasprun(path, dos=True, eigenvalues=True)  # the DOS part has the Fermi energy
-    if not data.eigenvalues:
-        raise ValueError("vasprun.xml has no eigenvalues.")
-    kpoints = np.array(data.actual_kpoints, dtype=float)
-    weights = np.array(data.actual_kpoints_weights, dtype=float)
-    names = {1: "up", -1: "down"}
-    energies = {names[int(s)]: np.array(v)[:, :, 0] for s, v in data.eigenvalues.items()}
-    if len(energies) == 1:
-        energies = {"all": next(iter(energies.values()))}
+    """Read vasprun.xml, or EIGENVAL with OUTCAR. The point names come from KPOINTS."""
+    if (folder / "vasprun.xml").is_file():
+        source, raw = "vasprun.xml", _from_vasprun(folder / "vasprun.xml")
+    elif (folder / qe_files.XML).is_file():
+        source, raw = f"{qe_files.XML} of Quantum ESPRESSO", _from_qe(folder)
+    else:
+        source, raw = "EIGENVAL and OUTCAR", _from_text(folder)
+    kpoints, weights, energies, is_path, electrons, noncollinear, fermi, structure, settings = raw
     extra = weights < 1e-10
     if extra.any() and not extra.all():  # hybrid functionals: the path has zero weight
         kpoints = kpoints[extra]
         energies = {spin: values[extra] for spin, values in energies.items()}
         is_path = True
-    else:
-        style = getattr(data.kpoints.style, "name", str(data.kpoints.style))
-        is_path = (
-            len(kpoints) > 3
-            and style.lower() not in ("gamma", "monkhorst", "automatic")
-            and np.allclose(weights, weights[0])
-        )
-    electrons = float(data.parameters["NELECT"])
-    noncollinear = bool(data.parameters.get("LNONCOLLINEAR") or data.parameters.get("LSORBIT"))
     capacity = 1 if len(energies) == 2 or noncollinear else 2
-    fermi = float(data.efermi) if data.efermi is not None else None
-    reciprocal = np.array(data.final_structure.lattice.reciprocal_lattice.matrix)
+    reciprocal = np.array(structure.lattice.reciprocal_lattice.matrix)
     distances, breaks = path_distances(kpoints, reciprocal)
     text = folder / "KPOINTS"
     labels = (
-        read_labels(text.read_text(encoding="utf-8", errors="replace")) if text.is_file() else []
+        read_labels(text.read_text(encoding="utf-8", errors="replace"))
+        if text.is_file() else qe_files.read_labels(folder)
     )
     return Bands(
         kpoints,
@@ -209,7 +197,52 @@ def read_bands(folder: Path) -> Bands:
         is_path,
         find_gap(energies, electrons, capacity, kpoints),
         {s: spin_gap(e, fermi) for s, e in energies.items()} if fermi is not None else {},
-        run_settings(data),
+        settings,
+        source=source,
+    )
+
+
+def _from_vasprun(path: Path) -> tuple:
+    data = open_vasprun(path, dos=True, eigenvalues=True)  # the DOS part has the Fermi energy
+    if not data.eigenvalues:
+        raise ValueError("vasprun.xml has no eigenvalues.")
+    kpoints = np.array(data.actual_kpoints, dtype=float)
+    weights = np.array(data.actual_kpoints_weights, dtype=float)
+    names = {1: "up", -1: "down"}
+    energies = {names[int(s)]: np.array(v)[:, :, 0] for s, v in data.eigenvalues.items()}
+    if len(energies) == 1:
+        energies = {"all": next(iter(energies.values()))}
+    style = getattr(data.kpoints.style, "name", str(data.kpoints.style))
+    is_path = bool(
+        len(kpoints) > 3
+        and style.lower() not in ("gamma", "monkhorst", "automatic")
+        and np.allclose(weights, weights[0])
+    )
+    return (
+        kpoints, weights, energies, is_path, float(data.parameters["NELECT"]),
+        bool(data.parameters.get("LNONCOLLINEAR") or data.parameters.get("LSORBIT")),
+        float(data.efermi) if data.efermi is not None else None,
+        data.final_structure, run_settings(data),
+    )
+
+
+def _from_qe(folder: Path) -> tuple:
+    run = qe_files.read_run(folder)
+    return tuple(run[name] for name in (
+        "kpoints", "weights", "energies", "is_path", "electrons", "noncollinear", "fermi",
+        "structure", "settings",
+    ))
+
+
+def _from_text(folder: Path) -> tuple:
+    if not (folder / "EIGENVAL").is_file():
+        raise ValueError("vasprun.xml, or EIGENVAL with OUTCAR and POSCAR, or data-file-schema.xml of "
+                         "Quantum ESPRESSO is needed for the band structure.")
+    run = vasp_text.read_run(folder)
+    kpoints, weights, energies = vasp_text.read_eigenval(folder, run)
+    return (
+        kpoints, weights, energies, vasp_text.is_path(folder, weights), run.electrons,
+        run.noncollinear, run.fermi, run.structure, run.settings,
     )
 
 

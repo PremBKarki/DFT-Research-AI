@@ -23,9 +23,30 @@ data/calculations/
     Sc_bulk/          OUTCAR
 ```
 
+Without `vasprun.xml`, bands and DOS are read from `EIGENVAL`, `DOSCAR`, `OUTCAR`, `POSCAR` and `KPOINTS`
+of the same run. Optical properties always need `vasprun.xml`.
+
 One folder per calculation, with the original file names. Copy the files: the app reads them and
 never changes them. Every page with **Folder** lists these folders after a reload. Small files can
 also be uploaded.
+
+## Prepare and run a complete calculation
+
+1. Open **VASP Workspace** or **Quantum ESPRESSO Workspace**, tab **Complete setup**.
+2. Choose a VASP calculation, or upload a POSCAR, and press **Read settings**.
+3. Check every value, then press **Download package (ZIP)**.
+4. Unzip it on the computer that has the program and read `README.txt`.
+   - VASP: set `VASP` and `POTCAR_DIR` at the top of `run.sh`. It joins your own licensed potentials.
+   - Quantum ESPRESSO: put the pseudopotentials into `pseudo` and set `ecutwfc` and `ecutrho`.
+5. Start it: `bash run.sh`, `sbatch run.sh` or `qsub run.sh`. If it stops, read the message, solve the
+   problem and start it again.
+6. Copy the finished folder into `data/calculations`. Leave out `POTCAR`, `CHGCAR`, `tmp` and `pseudo`.
+7. Open **Electronic Properties**, **Material Comparison**, or **AI Research Assistant > Workflows >
+   Explain calculations**. They read results of both programs. For the bands of a metal, type the Fermi
+   energy of the static run (VASP `03_static`, QE `02_scf`).
+
+Do not combine total energies of VASP and Quantum ESPRESSO. A U value of one program is only a starting
+point for the other.
 
 ## From calculations to a manuscript
 

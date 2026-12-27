@@ -43,8 +43,8 @@ def _calculations(path: Path, provider) -> None:
     folders = find_folders(root, calculation_summary.MARKERS) if root.exists() else []
     names = {str(folder.relative_to(root)): folder for folder in folders}
     if not names:
-        st.info(f"Copy a calculation folder with OUTCAR, vasprun.xml or band.yaml into {root} and "
-                "reload this page.")
+        st.info(f"Copy a calculation folder with {' or '.join(calculation_summary.MARKERS)} into "
+                f"{root} and reload this page.")
         return
     chosen = st.multiselect("Calculations", names, max_selections=MAX_FOLDERS, key="wf_folders")
     if st.button("Read the folders", type="primary", disabled=not chosen):

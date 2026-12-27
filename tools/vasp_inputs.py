@@ -101,25 +101,28 @@ def make_kpoints(structure, spacing: float) -> str:
     return f"Spacing {spacing:g} 1/A; confirm with a convergence test\n0\nGamma\n{grid}\n0 0 0\n"
 
 
+def band_path(structure) -> list[list[tuple[str, tuple[float, float, float]]]]:
+    """Return the connected parts of the path, each with (name, fractional coordinates)."""
+    if layer(structure)[1] is not None:
+        return [_layer_path(structure.lattice)]
+    from pymatgen.symmetry.bandstructure import HighSymmKpath
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        path = HighSymmKpath(structure)
+    if len(path.prim) != len(structure) or not np.allclose(
+        path.prim.lattice.matrix, structure.lattice.matrix, atol=0.01
+    ):
+        raise ValueError("The special points are defined for the standard primitive cell. "
+                         "Download it from Structure Analysis (Cell: Primitive), repeat the "
+                         "static run with it, and use it here.")
+    names = path.kpath["kpoints"]
+    return [[(name.lstrip("\\"), names[name]) for name in part] for part in path.kpath["path"]]
+
+
 def make_band_kpoints(structure, points: int = 40) -> str:
     """Return a KPOINTS file with lines between the special points of the structure."""
-    if layer(structure)[1] is not None:
-        parts = [_layer_path(structure.lattice)]
-    else:
-        from pymatgen.symmetry.bandstructure import HighSymmKpath
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            path = HighSymmKpath(structure)
-        if len(path.prim) != len(structure) or not np.allclose(
-            path.prim.lattice.matrix, structure.lattice.matrix, atol=0.01
-        ):
-            raise ValueError("The special points are defined for the standard primitive cell. "
-                             "Download it from Structure Analysis (Cell: Primitive), repeat the "
-                             "static run with it, and use it here.")
-        names = path.kpath["kpoints"]
-        parts = [[(name.lstrip("\\"), names[name]) for name in part]
-                 for part in path.kpath["path"]]
+    parts = band_path(structure)
     lines = ["Band structure path", str(points), "Line-mode", "Reciprocal"]
     for part in parts:
         for first, last in zip(part, part[1:], strict=False):

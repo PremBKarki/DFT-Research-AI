@@ -12,17 +12,17 @@ from tools import (
     magnetic_analysis,
     optical_analysis,
     phonon_analysis,
+    qe_files,
 )
-from tools.energies import Total, compare_settings, read_total
+from tools.energies import Total, compare_settings, method_name, read_total
 from tools.findings import Finding, problem, warning
 from tools.material_comparison import describe_structure
 from tools.structure_analyzer import StructureError, layer, read_structure
 from tools.vasp_reader import open_vasprun
 
-FILES = ("OUTCAR", "vasprun.xml", "band.yaml", "total_dos.dat", "CONTCAR", "POSCAR", "KPOINTS")
-MARKERS = ("OUTCAR", "vasprun.xml", "band.yaml")
-_GGA = {"PE": "PBE", "PS": "PBEsol", "RP": "RPBE", "91": "PW91", "CA": "LDA"}
-_VDW = {"1": "D2", "10": "D2", "11": "D3", "12": "D3(BJ)", "20": "TS"}
+FILES = ("OUTCAR", "vasprun.xml", "EIGENVAL", "DOSCAR", "band.yaml", "total_dos.dat", "CONTCAR",
+         "POSCAR", "KPOINTS", *qe_files.FILES)
+MARKERS = ("OUTCAR", "vasprun.xml", "band.yaml", qe_files.XML)
 
 
 @dataclass
@@ -34,38 +34,20 @@ class Summary:
     values: dict[str, float | str] = field(default_factory=dict)  # property -> value
     notes: dict[str, str] = field(default_factory=dict)  # property -> remark
     total: Total | None = None
+    code: str = ""  # "Quantum ESPRESSO" for its files
     findings: list[Finding] = field(default_factory=list)
-
-
-def method_name(run: Total) -> str:
-    """Describe the method in the usual words, e.g. PBE + U (Sc: 3 eV) + D3, 520 eV."""
-    settings = run.settings
-    gga, _, exchange = settings["functional"].removeprefix("GGA ").partition(", LEXCH ")
-    base = _GGA.get(gga.upper()) or (
-        {"8": "PBE", "2": "LDA"}.get(exchange) if gga in ("--", "?") else None
-    )
-    base = base or settings["functional"]
-    if settings["meta-GGA"] != "F":
-        base = settings["meta-GGA"]
-    if settings["hybrid"] != "no":
-        base = f"hybrid functional ({base}, AEXX {settings['hybrid']})"
-    parts = [base]
-    if hubbard := [f"{element}: {u:g} eV" for element, u in run.hubbard.items() if u]:
-        parts.append(f"U ({', '.join(hubbard)})")
-    if (vdw := settings["van der Waals (IVDW)"]) != "0":
-        parts.append(_VDW.get(vdw, f"IVDW {vdw}"))
-    if settings["spin-orbit coupling"].strip(".").upper().startswith("T"):
-        parts.append("SOC")
-    cutoff = settings["ENCUT (eV)"]
-    return " + ".join(parts) + (f", {cutoff:g} eV" if cutoff else "")
 
 
 def collect(folder: Path, name: str | None = None) -> Summary:
     """Read what the folder contains. Files that cannot be read give a finding."""
     summary = Summary(name or folder.name)
     for files, read in (
-        (("OUTCAR",), _energy), (("CONTCAR", "POSCAR", "vasprun.xml"), _structure), (("OUTCAR",), _magnetic),
-        (("OUTCAR",), _elastic), (("vasprun.xml",), _electronic), (("vasprun.xml",), _optical),
+        (("OUTCAR",), _energy),
+        (("CONTCAR", "POSCAR", "vasprun.xml", qe_files.XML), _structure),
+        (("OUTCAR",), _magnetic),
+        (("OUTCAR",), _elastic),
+        (("vasprun.xml", "EIGENVAL", qe_files.XML), _electronic),
+        (("vasprun.xml",), _optical),
         (("band.yaml",), _phonon),
     ):
         if any((folder / file).is_file() for file in files):
@@ -100,6 +82,16 @@ def _structure(folder: Path, summary: Summary) -> None:
         structure = read_structure(path.name, path.read_text(encoding="utf-8", errors="replace"))
     elif (folder / "vasprun.xml").is_file():
         structure = open_vasprun(folder / "vasprun.xml").final_structure
+    elif (folder / qe_files.XML).is_file():
+        run = qe_files.read_run(folder)
+        structure = run["structure"]
+        summary.code = "Quantum ESPRESSO"
+        summary.method = f"{run['settings']['functional']} (Quantum ESPRESSO)"
+        if run["moment"] is not None:
+            from pymatgen.core import Composition
+
+            formula = Composition(structure.composition.reduced_formula)
+            summary.values["Magnetic moment"] = abs(run["moment"]) * formula.num_atoms / len(structure)
     else:
         return
     summary.form, values = describe_structure(structure)
@@ -172,6 +164,8 @@ def _electronic(folder: Path, summary: Summary) -> None:
         if gap.kind == "metal":
             from pymatgen.core import Composition
 
+            if (folder / qe_files.XML).is_file() and not any(folder.glob("*.dos")):
+                return  # an scf run has no DOS file
             dos = dos_analysis.read_dos(folder)
             units = dos.settings["atoms"] / Composition(formula).num_atoms
             summary.values["DOS at the Fermi energy"] = sum(dos.at_fermi.values()) / units

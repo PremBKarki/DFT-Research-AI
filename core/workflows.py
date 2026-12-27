@@ -31,6 +31,7 @@ def calculation_facts(summaries: list[Summary]) -> dict:
         "calculations": [
             {
                 "name": s.name, "formula": s.formula, "form": s.form, "method": s.method,
+                "code": s.code or None,
                 "results": [
                     {"property": key, "value": value, "unit": PROPERTIES[key].unit,
                      "note": s.notes.get(key, "")}
@@ -50,6 +51,8 @@ def calculation_agents(summaries: list[Summary]) -> list[str]:
     """Return the agents whose field appears in the results."""
     groups = {PROPERTIES[key].group for s in summaries for key in s.values}
     chosen = ["vasp_agent"] if any(s.total for s in summaries) else []
+    if any(s.code == "Quantum ESPRESSO" for s in summaries):
+        chosen.append("quantum_espresso_agent")
     chosen += [module for group, module in _SPECIALISTS.items() if group in groups]
     if len(summaries) > 1:
         chosen.append("material_comparison_agent")
