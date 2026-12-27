@@ -1,7 +1,7 @@
 """Connection to AI language models.
 
 Pages and agents only use `Provider`, so another service can be supported by writing
-one class with the same two methods and adding it to `_PROVIDERS`.
+one class with the same methods and adding it to `_PROVIDERS`.
 """
 
 import logging
@@ -11,6 +11,7 @@ from typing import Protocol
 
 import anthropic
 import httpx2
+from pydantic import BaseModel, ValidationError
 
 from core.config import Settings
 
@@ -37,6 +38,11 @@ class Provider(Protocol):
     def stream(self, system: str, messages: list[dict]) -> Iterator[str | Completion]:
         """Yield the answer in pieces, then one Completion. Raises LLMError."""
 
+    def extract[T: BaseModel](
+        self, system: str, text: str, form: type[T]
+    ) -> tuple[T, Completion]:
+        """Fill in a form from a text. Raises LLMError."""
+
     def check(self) -> str:
         """Test the connection without using tokens; return the model's name."""
 
@@ -48,7 +54,7 @@ class ClaudeProvider:
         self._model = settings.claude_model
         self._client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
 
-    def stream(self, system: str, messages: list[dict]) -> Iterator[str | Completion]:
+    def _request(self, system: str, messages: list[dict], **extra):
         options = {}
         if "haiku" not in self._model:
             # If a safety filter wrongly declines a question, the API retries it on
@@ -57,39 +63,70 @@ class ClaudeProvider:
                 "betas": ["server-side-fallback-2026-07-01"],
                 "fallbacks": "default",
             }
+        return self._client.beta.messages.stream(
+            model=self._model,
+            max_tokens=MAX_OUTPUT_TOKENS,
+            system=system,
+            messages=messages,
+            output_config={"effort": "medium"},
+            **options,
+            **extra,
+        )
+
+    def stream(self, system: str, messages: list[dict]) -> Iterator[str | Completion]:
+        # The cache makes follow-up questions cheaper.
         try:
-            with self._client.beta.messages.stream(
-                model=self._model,
-                max_tokens=MAX_OUTPUT_TOKENS,
-                system=system,
-                messages=messages,
-                output_config={"effort": "medium"},
-                cache_control={"type": "ephemeral"},  # cheaper follow-up questions
-                **options,
+            with self._request(
+                system, messages, cache_control={"type": "ephemeral"}
             ) as stream:
                 yield from stream.text_stream
                 message = stream.get_final_message()
         except (anthropic.APIError, httpx2.HTTPError) as error:
             raise _explain(error) from error
 
-        if message.stop_reason == "refusal":
-            log.warning("Claude declined a request (id %s)", message.id)
-            raise LLMError("Claude declined this question. Try rephrasing it.")
-        usage = message.usage
-        yield Completion(
-            model=message.model,
-            input_tokens=usage.input_tokens
-            + (usage.cache_creation_input_tokens or 0)
-            + (usage.cache_read_input_tokens or 0),
-            output_tokens=usage.output_tokens,
-            truncated=message.stop_reason != "end_turn",
-        )
+        yield _completion(message)
+
+    def extract[T: BaseModel](
+        self, system: str, text: str, form: type[T]
+    ) -> tuple[T, Completion]:
+        failed = LLMError("Claude did not return usable data. Please try again.")
+        try:
+            with self._request(
+                system, [{"role": "user", "content": text}], output_format=form
+            ) as stream:
+                message = stream.get_final_message()
+        except (anthropic.APIError, httpx2.HTTPError) as error:
+            raise _explain(error) from error
+        except (ValidationError, ValueError) as error:  # cut short or malformed
+            log.error("Extraction failed: %s", type(error).__name__)
+            raise failed from error
+        info = _completion(message)
+        if message.stop_reason != "end_turn" or message.parsed_output is None:
+            log.error("Extraction stopped: %s", message.stop_reason)
+            raise failed
+        return message.parsed_output, info
 
     def check(self) -> str:
         try:
             return self._client.models.retrieve(self._model).display_name
         except (anthropic.APIError, httpx2.HTTPError) as error:
             raise _explain(error) from error
+
+
+def _completion(message) -> Completion:
+    """Summarize a finished message, or raise LLMError if Claude declined."""
+    if message.stop_reason == "refusal":
+        log.warning("Claude declined a request (id %s)", message.id)
+        raise LLMError("Claude declined this request. Try rephrasing it.")
+    usage = message.usage
+    return Completion(
+        model=message.model,
+        input_tokens=usage.input_tokens
+        + (usage.cache_creation_input_tokens or 0)
+        + (usage.cache_read_input_tokens or 0),
+        output_tokens=usage.output_tokens,
+        truncated=message.stop_reason != "end_turn",
+    )
 
 
 def _explain(error: Exception) -> LLMError:

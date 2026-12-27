@@ -308,7 +308,7 @@ AGENTS = (
 
 
 def load_agent(module: str) -> ModuleType:
-    """Return a working agent, whose respond(provider, messages) gives an answer."""
+    """Return the module of a working agent."""
     agent = next((agent for agent in AGENTS if agent.module == module), None)
     if agent is None or agent.phase > CURRENT_PHASE:
         raise ValueError(f"Agent not available: {module}")

@@ -1,1 +1,1 @@
-"""Working agents. Each module has a respond(provider, messages) function."""
+"""Working agents. Each uses a Provider from core.llm."""

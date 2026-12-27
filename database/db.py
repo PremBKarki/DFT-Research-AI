@@ -42,6 +42,28 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 )
 """,
+    """
+CREATE TABLE IF NOT EXISTS saved_papers (
+    id INTEGER PRIMARY KEY,
+    url TEXT NOT NULL UNIQUE,
+    doi TEXT NOT NULL,
+    title TEXT NOT NULL,
+    authors TEXT NOT NULL,
+    year INTEGER,
+    venue TEXT NOT NULL,
+    bibtex TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+)
+""",
+    """
+CREATE TABLE IF NOT EXISTS analyses (
+    id INTEGER PRIMARY KEY,
+    file TEXT NOT NULL,
+    data TEXT NOT NULL,
+    model TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+)
+""",
 )
 
 

@@ -5,7 +5,16 @@ from typing import NamedTuple
 
 from ui import dashboard
 from ui.components import planned_page
-from ui.pages import assistant, projects, resources, settings, software
+from ui.pages import (
+    assistant,
+    literature,
+    materials,
+    papers,
+    projects,
+    resources,
+    settings,
+    software,
+)
 
 
 class Page(NamedTuple):
@@ -27,9 +36,9 @@ SECTIONS: dict[str, list[Page]] = {
     "Overview": [Page("Dashboard", "dashboard", dashboard.render)],
     "Research": [
         Page("AI Research Assistant", "chat", assistant.render),
-        _planned("Literature Search", "search", 3, "Search academic papers by topic."),
-        _planned("Research Paper Analyzer", "menu_book", 3, "Extract methods and results from PDF papers."),
-        _planned("Materials Database", "database", 3, "Search Materials Project and JARVIS by chemical formula."),
+        Page("Literature Search", "search", literature.render),
+        Page("Research Paper Analyzer", "menu_book", papers.render),
+        Page("Materials Database", "database", materials.render),
         Page("Research Resources", "link", resources.render),
     ],
     "DFT software": [

@@ -1,6 +1,8 @@
 """Building blocks shared by several pages."""
 
+import functools
 import logging
+import re
 import sqlite3
 from collections.abc import Callable
 
@@ -11,6 +13,25 @@ from core.config import get_settings
 from database import db
 
 log = logging.getLogger("dft.ui")
+
+
+def escape(text: str) -> str:
+    """Show outside text literally instead of as Markdown or LaTeX."""
+    return re.sub(r"([\\`*_\[\]<>$#~|:!])", r"\\\1", text)
+
+
+def storage_errors(page: Callable[[], None]) -> Callable[[], None]:
+    """Show a clear message if a page cannot read or save its data."""
+
+    @functools.wraps(page)
+    def wrapper() -> None:
+        try:
+            page()
+        except (sqlite3.Error, OSError):
+            log.exception("Could not read or save data")
+            st.error("Data could not be read or saved. See logs/app.log.")
+
+    return wrapper
 
 
 def load_projects() -> list[dict]:

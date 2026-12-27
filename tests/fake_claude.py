@@ -8,6 +8,19 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ANSWER = ["The band gap is ", "$E_g = E_c - E_v$."]
+PAGE_1 = "Sc2C study. Calculations used VASP with a cutoff of 520 eV. " * 6
+PAGE_2 = "The formation energy of Sc2C is \u22120.42 eV/atom. " * 6
+PAPER = {
+    "title": "Sc2C study", "authors": ["A. Author"], "year": 2024, "materials": ["Sc2C"],
+    "methods": [{"text": "VASP, 520 eV", "page": 1, "quote": "VASP with a cutoff of 520 eV"}],
+    "results": [
+        {"material": "Sc2C", "property": "formation energy", "value": "-0.42", "unit": "eV/atom",
+         "method": None, "page": 2, "quote": "formation energy of Sc2C is -0.42 eV/atom"},
+        {"material": "Sc2C", "property": "band gap", "value": "1.80", "unit": "eV",
+         "method": None, "page": 2, "quote": "band gap of Sc2C is 1.80 eV"},
+    ],
+    "conclusions": [], "open_questions": [],
+}
 ERRORS = {
     "bad key": (401, "authentication_error", "invalid x-api-key"),
     "no credit": (400, "invalid_request_error", "Your credit balance is too low"),
@@ -46,6 +59,9 @@ class _Handler(BaseHTTPRequestHandler):
             status, kind, text = ERRORS[question]
             self._json(status, {"type": "error", "error": {"type": kind, "message": text}})
             return
+        parts = ANSWER
+        if "format" in body.get("output_config", {}):  # a form was requested
+            parts = [json.dumps(PAPER)] if "cut short" not in question else ['{"title": "A']
         stop = {"refuse": "refusal", "long": "max_tokens"}.get(question, "end_turn")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -57,7 +73,7 @@ class _Handler(BaseHTTPRequestHandler):
                       "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 200},
         })
         self._event("content_block_start", index=0, content_block={"type": "text", "text": ""})
-        for text in ANSWER:
+        for text in parts:
             self._event("content_block_delta", index=0, delta={"type": "text_delta", "text": text})
         if question == "disconnect":
             self._event("error", error={"type": "overloaded_error", "message": "Overloaded"})

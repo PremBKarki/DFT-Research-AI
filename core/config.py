@@ -11,7 +11,7 @@ from dotenv import dotenv_values
 
 APP_NAME = "DFT Research AI"
 TAGLINE = "Intelligent Computational Materials Science Research Assistant"
-CURRENT_PHASE = 2
+CURRENT_PHASE = 3
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 ROOT = Path(__file__).resolve().parent.parent
 _logging_lock = threading.Lock()
@@ -23,6 +23,7 @@ class Settings:
     log_level: str
     # repr=False keeps the key out of logs and error messages.
     anthropic_api_key: str = field(default="", repr=False)
+    openalex_api_key: str = field(default="", repr=False)
     claude_model: str = DEFAULT_CLAUDE_MODEL
     llm_provider: str = "claude"
 
@@ -50,6 +51,7 @@ def get_settings() -> Settings:
         ),
         log_level=level,
         anthropic_api_key=read("ANTHROPIC_API_KEY"),
+        openalex_api_key=read("OPENALEX_API_KEY"),
         claude_model=read("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL),
         llm_provider=read("LLM_PROVIDER", "claude").lower(),
     )

@@ -5,11 +5,13 @@ python-dotenv>=1.2,<2
 # Phase 2: AI assistant
 anthropic>=2.25,<3
 
+# Phase 3: papers and databases
+pymupdf>=2.3,<3
+
 # Testing
 pytest>=9.2,<10
 
 # Added when the phase that needs them begins:
-#   Phase 3: pymupdf
 #   Phase 4: numpy, pandas, pymatgen, ase, spglib
 #   Phase 5: scipy, matplotlib, plotly, phonopy
 #   Phase 9: langgraph
