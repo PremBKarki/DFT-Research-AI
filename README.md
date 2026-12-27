@@ -3,9 +3,10 @@
 A research assistant for computational materials science, focused on Density
 Functional Theory (DFT), MXenes and VASP calculations.
 
-**Status: Phase 3 of 9.** The dashboard, project manager, AI Research Assistant, literature
-search, paper analyzer and materials database search work. 2 of 27 agents are implemented:
-Research and Literature.
+**Status: Phase 4 of 9.** The AI Research Assistant, literature search, paper analyzer,
+materials database search, VASP and Quantum ESPRESSO workspaces, structure analysis and VESTA
+export work. 7 of 27 agents are implemented: Research, Literature, VASP, Quantum ESPRESSO,
+Structure, VESTA and DFT Software.
 
 ## Install (Windows 10/11)
 
@@ -44,10 +45,16 @@ Your browser opens <http://localhost:8501>. Press `Ctrl+C` in the terminal to st
   cannot confirm. Figures, scanned pages and equations are not read reliably.
 - **Materials Database:** search Materials Project, JARVIS-DFT and OQMD by formula, without
   an API key. Materials Project band gaps are not available this way.
+- **VASP Workspace:** check a calculation for common problems, and prepare INCAR, KPOINTS and
+  POSCAR templates. Copy calculation folders into `data/calculations`, or upload the files.
+- **Quantum ESPRESSO Workspace:** check `pw.x` outputs and prepare input templates.
+- **Structure Analysis:** lattice, symmetry, neighbour distances, layer thickness, vacuum, and
+  primitive, conventional or supercells, from POSCAR, CONTCAR or CIF.
+- **VESTA Visualization:** export structures and spin densities for the VESTA program.
 - **Research Project Manager:** create projects, choose a DFT code and change the status.
   Projects can be archived but not deleted.
 - **Research Resources:** links to VASP, VESTA, paper search and materials databases.
-- **DFT Software Center:** reference list of DFT packages, methods and access terms.
+- **DFT Software Center:** DFT packages, access terms, file formats and what is installed.
 - **Settings:** set up and test the Claude connection, and see where your data is stored.
 - **Other pages:** state what is planned and in which phase.
 - **Light/dark theme:** use the menu at the top right, under Settings.
@@ -67,7 +74,9 @@ Never share it or commit it.
 **Privacy:** each question is sent to Anthropic together with the earlier messages of that
 conversation. The default model, Claude Opus 5.6, requires 30-day data retention. The
 paper analyzer sends the full text of the paper, so check that you may share unpublished
-manuscripts. Projects are not sent. Search words go to the literature and materials services. Do not enter confidential data you may not share.
+manuscripts. Projects are not sent.
+The VASP, structure and similar pages send nothing until you press Ask; you can view the data
+first. POTCAR contents are never read beyond the potential's name, functional and cutoff. Search words go to the literature and materials services. Do not enter confidential data you may not share.
 
 To use another Claude model, set `CLAUDE_MODEL` in `.env`.
 
@@ -89,7 +98,7 @@ To use another Claude model, set `CLAUDE_MODEL` in `.env`.
 | `core/agent_manager.py` | Phases, the agent catalogue and loading of agents |
 | `core/llm.py` | Connection to AI providers (Claude for now) |
 | `agents/` | Working agents |
-| `tools/` | PDF reading, paper search and materials databases, without AI |
+| `tools/` | Search, file reading, checks and calculations, without AI |
 | `core/resources.py`, `core/software_registry.py` | Websites and DFT packages |
 | `database/` | SQLite storage of projects and conversations |
 | `data/`, `outputs/` | Your papers, calculations and results (ignored by Git) |
@@ -104,13 +113,13 @@ nothing.
 1. Project foundation (**done**)
 2. AI integration: Claude API, provider interface, Research Assistant (**done**)
 3. Literature and databases: PDF reader, paper search, Materials Project, JARVIS (**done**)
-4. Structure and DFT software: VASP, Quantum ESPRESSO, VESTA, structure analysis
+4. Structure and DFT software: VASP, Quantum ESPRESSO, VESTA, structure analysis (**done**)
 5. Physical properties: electronic, magnetic, mechanical, dynamical, optical, transport
 6. Energy: cohesive, formation, surface, work function, charge density, convergence,
    thermodynamics
 7. Comparison of Sc-based MXenes and other materials
 8. Scientific writing: LaTeX, BibTeX, reports
-9. Final integration, multi-agent workflows and documentation
+9. Final integration, ABINIT, GPAW, CP2K and WIEN2k, multi-agent workflows, documentation
 
 ## Principles
 

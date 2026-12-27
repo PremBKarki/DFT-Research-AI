@@ -1,0 +1,187 @@
+"""Prepare VASP input templates and check input files before a run."""
+
+import re
+import warnings
+
+from tools.findings import Finding, good, problem, warning
+from tools.structure_analyzer import kpoint_grid, layer
+
+KINDS = ("Relaxation", "Static", "Density of states")
+
+
+def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: bool) -> str:
+    """Return an INCAR template with a comment on every choice."""
+    if kind not in KINDS:
+        raise ValueError(f"Unknown calculation: {kind}")
+    slab = layer(structure)[1] is not None
+    lines = [
+        f"SYSTEM = {structure.composition.reduced_formula} {kind.lower()}",
+        f"ENCUT  = {encut}        # eV; confirm with a convergence test, never below ENMAX",
+        "PREC   = Accurate",
+        "EDIFF  = 1E-6       # eV; electronic convergence",
+        "LREAL  = .FALSE.    # exact; Auto is faster for large cells",
+    ]
+    if kind == "Density of states":
+        lines += [
+            "ICHARG = 11         # keeps the charge; needs CHGCAR from a static run",
+            "ISMEAR = -5         # tetrahedron method; needs a dense k-point grid",
+            "NEDOS  = 3001",
+            "LORBIT = 11         # DOS for each atom and orbital",
+        ]
+    elif metal and kind == "Relaxation":
+        lines += ["ISMEAR = 1          # for metals only", "SIGMA  = 0.1        # eV"]
+    else:
+        lines += ["ISMEAR = 0          # Gaussian smearing", "SIGMA  = 0.05       # eV"]
+    if kind == "Relaxation":
+        lines += ["IBRION = 2", "NSW    = 100", "EDIFFG = -0.01      # eV/A; largest force"]
+        if slab:
+            lines += [
+                "ISIF   = 2          # atoms only; ISIF = 3 would also shrink the vacuum",
+                "# For a and b: compare the energy at several in-plane lattice constants.",
+            ]
+        else:
+            lines.append("ISIF   = 3          # atoms, cell shape and volume")
+    else:
+        lines += ["IBRION = -1", "NSW    = 0"]
+    if kind == "Static":
+        lines += ["LORBIT = 11", "LCHARG = .TRUE.     # CHGCAR for DOS and band structure"]
+    if spin:
+        order = " ".join(site.specie.symbol for site in structure)
+        lines.append("ISPIN  = 2")
+        if len(order) < 200:
+            lines.append(f"# MAGMOM = one starting moment per atom, in this order: {order}")
+        lines.append("# Compare several magnetic orders; one start can miss the ground state.")
+    if vdw:
+        lines.append("IVDW   = 12         # DFT-D3 with Becke-Johnson damping")
+    if slab:
+        lines.append("# If the two surfaces differ, add: LDIPOL = .TRUE. and IDIPOL = 3")
+    return "\n".join(lines) + "\n"
+
+
+def make_kpoints(structure, spacing: float) -> str:
+    grid = " ".join(map(str, kpoint_grid(structure, spacing)))
+    return f"Spacing {spacing:g} 1/A; confirm with a convergence test\n0\nGamma\n{grid}\n0 0 0\n"
+
+
+def check_inputs(
+    incar: str | None, kpoints: str | None, structure, potentials: list[dict]
+) -> list[Finding]:
+    """Check input files. Anything that is missing is skipped."""
+    found: list[Finding] = []
+    tags = _read_incar(incar, found) if incar is not None else None
+    slab = structure is not None and layer(structure)[1] is not None
+    if tags is not None:
+        found += _check_incar(tags, structure, slab, potentials)
+    if kpoints is not None:
+        found += _check_kpoints(kpoints, slab, tags or {})
+    if structure is not None and potentials:
+        wanted = list(dict.fromkeys(site.specie.symbol for site in structure))
+        given = [potential["element"] for potential in potentials]
+        if wanted != given:
+            found.append(problem(f"POTCAR has {' '.join(given)}, but POSCAR has "
+                                 f"{' '.join(wanted)}. The order must be the same."))
+        if len({potential["functional"] for potential in potentials}) > 1:
+            found.append(problem("The POTCAR files were made for different functionals."))
+    if found or incar is None:
+        return found
+    return [good("No common problems were found in the input files.")]
+
+
+def _read_incar(text: str, found: list[Finding]) -> dict[str, str] | None:
+    """Return the tags as text. Comments start with # or !, and ; separates tags."""
+    tags: dict[str, str] = {}
+    text = re.sub(r"\\\s*\n", " ", text)
+    for line in text.splitlines():
+        for part in re.split(r"[#!]", line)[0].split(";"):
+            if "=" in part:
+                name, value = (piece.strip() for piece in part.split("=", 1))
+                if name.upper() in tags:
+                    found.append(warning(f"INCAR sets {name.upper()} more than once."))
+                tags.setdefault(name.upper(), value)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            from pymatgen.io.vasp import Incar
+
+            Incar(tags).check_params()
+        except (ValueError, TypeError):
+            found.append(problem("INCAR has a value that could not be understood."))
+    unknown = [str(w.message) for w in caught if "Cannot find" in str(w.message)]
+    found += [warning(f"INCAR: {text}") for text in unknown]
+    return tags
+
+
+def _value(tags: dict, name: str, default: float | None = None) -> float | None:
+    try:
+        return float(tags[name].split()[0].replace("d", "e").replace("D", "E"))
+    except (KeyError, ValueError, IndexError):
+        return default
+
+
+def _check_incar(tags, structure, slab: bool, potentials) -> list[Finding]:
+    found = []
+    steps = _value(tags, "NSW", 0)
+    relaxes = steps > 0 and _value(tags, "IBRION", 0) in (1, 2, 3)
+    smearing = _value(tags, "ISMEAR", 1)
+    cutoff = _value(tags, "ENCUT")
+    if cutoff is None:
+        found.append(warning("INCAR has no ENCUT. VASP then uses the POTCAR value, so "
+                             "energies of different materials cannot be compared."))
+    needed = max((p["enmax"] for p in potentials if p["enmax"]), default=None)
+    if cutoff is not None and needed is not None:
+        if cutoff < needed:
+            found.append(problem(f"ENCUT ({cutoff:g} eV) is below the recommended "
+                                 f"{needed:g} eV of the POTCAR."))
+        elif _value(tags, "ISIF", 2) >= 3 and relaxes and cutoff < 1.3 * needed:
+            found.append(warning(f"When the cell changes, ENCUT should be about 1.3 times "
+                                 f"ENMAX: {1.3 * needed:.0f} eV here."))
+    if relaxes and _value(tags, "ISIF", 2) >= 3 and slab:
+        found.append(problem("ISIF >= 3 also relaxes the vacuum of a slab, which can "
+                             "collapse. Use ISIF = 2, or a method that keeps c fixed."))
+    if relaxes and smearing == -5:
+        found.append(warning("ISMEAR = -5 gives inaccurate forces for metals. Use it for a "
+                             "relaxation only if the material is an insulator."))
+    if steps > 0 and _value(tags, "IBRION") == -1:
+        found.append(warning("NSW is above 0, but IBRION = -1 keeps the atoms fixed."))
+    if relaxes and _value(tags, "EDIFFG", 0) >= 0:
+        found.append(warning("EDIFFG is not negative, so the relaxation stops by energy. A "
+                             "negative value, e.g. -0.01, stops by force."))
+    if (electronic := _value(tags, "EDIFF")) is not None and electronic > 1e-5:
+        found.append(warning(f"EDIFF = {electronic:g} is loose. Use 1E-6 or smaller for "
+                             "accurate forces and properties."))
+    if _value(tags, "ICHARG", 0) >= 10 and steps > 0:
+        found.append(problem("ICHARG >= 10 keeps the charge fixed, so atoms must not move."))
+    collinear = not re.match(r"\.?T", tags.get("LNONCOLLINEAR", "F"), re.I) and not re.match(
+        r"\.?T", tags.get("LSORBIT", "F"), re.I
+    )
+    if _value(tags, "ISPIN", 1) == 2 and "MAGMOM" not in tags:
+        found.append(warning("ISPIN = 2 without MAGMOM starts from 1 Bohr magneton per atom. "
+                             "Set MAGMOM to test specific magnetic orders."))
+    if "MAGMOM" in tags and structure is not None and collinear:
+        if (count := _count(tags["MAGMOM"])) != len(structure):
+            found.append(problem(f"MAGMOM has {count} values for {len(structure)} atoms."))
+    return found
+
+
+def _count(values: str) -> int:
+    """Count values where 4*0.5 means four values."""
+    words = re.sub(r"\s*\*\s*", "*", values).split()
+    return sum(int(w.split("*")[0]) if re.match(r"\d+\*", w) else 1 for w in words)
+
+
+def _check_kpoints(text: str, slab: bool, tags: dict) -> list[Finding]:
+    lines = [line.split("!")[0].split("#")[0].strip() for line in text.splitlines()]
+    if len(lines) < 4 or lines[1].split()[:1] != ["0"] or lines[2][:1].upper() not in "GM":
+        return []  # line mode, explicit lists and generated grids are not checked
+    try:
+        grid = [int(word) for word in lines[3].split()[:3]]
+    except ValueError:
+        grid = []
+    if len(grid) != 3 or min(grid) < 1:
+        return [problem("Line 4 of KPOINTS must have three whole numbers.")]
+    found = []
+    if slab and grid[2] > 1:
+        found.append(warning("KPOINTS uses several points along the vacuum. One is enough."))
+    if _value(tags, "ISMEAR") == -5 and grid[0] * grid[1] * grid[2] < 4:
+        found.append(problem("ISMEAR = -5 needs a denser k-point grid."))
+    return found

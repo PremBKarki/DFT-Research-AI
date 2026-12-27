@@ -6,6 +6,7 @@ against the PDF. The language model is not trusted to check itself.
 
 from pydantic import BaseModel, Field
 
+from agents.base import write
 from core.llm import Completion, Provider
 from tools.pdf_reader import quote_is_on_page, value_is_in_quote
 
@@ -87,14 +88,4 @@ def analyze(provider: Provider, pages: list[str]) -> tuple[dict, Completion]:
 
 def compare(provider: Provider, papers_json: str) -> str:
     """Compare analyzed papers and return Markdown text."""
-    parts = provider.stream(COMPARE_PROMPT, [{"role": "user", "content": papers_json}])
-    text, note = "", ""
-    for part in parts:
-        if isinstance(part, Completion):
-            note = f"\n\n*Written by {part.model}.*"
-            if part.truncated:
-                note = f"\n\n**This text is incomplete: it stopped early.**{note}"
-        else:
-            text += part
-    # Text from a PDF could trick the model into adding images that contact a website.
-    return text.replace("![", "[") + note
+    return write(provider, COMPARE_PROMPT, papers_json)

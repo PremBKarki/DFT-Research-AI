@@ -8,10 +8,13 @@ anthropic>=2.25,<3
 # Phase 3: papers and databases
 pymupdf>=2.3,<3
 
+# Phase 4: structures and DFT files
+pymatgen-core>=2026.12,<2027.12
+spglib>=2.8,<3
+
 # Testing
 pytest>=9.2,<10
 
 # Added when the phase that needs them begins:
-#   Phase 4: numpy, pandas, pymatgen, ase, spglib
 #   Phase 5: scipy, matplotlib, plotly, phonopy
 #   Phase 9: langgraph

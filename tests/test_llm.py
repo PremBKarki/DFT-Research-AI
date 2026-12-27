@@ -79,4 +79,4 @@ def test_env_file_changes_apply_without_restart(tmp_path, monkeypatch):
 def test_planned_agents_cannot_be_loaded():
     assert load_agent("research_agent") is research_agent
     with pytest.raises(ValueError):
-        load_agent("vasp_agent")
+        load_agent("abinit_agent")

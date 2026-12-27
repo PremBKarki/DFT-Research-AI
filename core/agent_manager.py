@@ -92,7 +92,7 @@ AGENTS = (
         "ABINIT",
         "abinit_agent",
         ("DFT Software Center",),
-        4,
+        9,
         (
             "Support ABINIT input and output analysis",
         ),
@@ -101,7 +101,7 @@ AGENTS = (
         "GPAW",
         "gpaw_agent",
         ("DFT Software Center",),
-        4,
+        9,
         (
             "Support GPAW calculations and output analysis",
         ),
@@ -110,7 +110,7 @@ AGENTS = (
         "CP2K",
         "cp2k_agent",
         ("DFT Software Center",),
-        4,
+        9,
         (
             "Support CP2K input and output analysis",
         ),
@@ -119,7 +119,7 @@ AGENTS = (
         "WIEN2k",
         "wien2k_agent",
         ("DFT Software Center",),
-        4,
+        9,
         (
             "Document WIEN2k workflows and analyze available outputs",
         ),

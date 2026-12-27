@@ -11,9 +11,13 @@ from ui.pages import (
     materials,
     papers,
     projects,
+    quantum_espresso,
     resources,
     settings,
     software,
+    structure,
+    vasp,
+    vesta,
 )
 
 
@@ -43,12 +47,12 @@ SECTIONS: dict[str, list[Page]] = {
     ],
     "DFT software": [
         Page("DFT Software Center", "apps", software.render),
-        _planned("VASP Workspace", "folder_open", 4, "Prepare VASP inputs and check outputs."),
-        _planned("Quantum ESPRESSO Workspace", "folder_open", 4, "Prepare Quantum ESPRESSO inputs and check outputs."),
+        Page("VASP Workspace", "folder_open", vasp.render),
+        Page("Quantum ESPRESSO Workspace", "folder_open", quantum_espresso.render),
     ],
     "Structure": [
-        _planned("Structure Analysis", "category", 4, "Lattice, symmetry, bonds and coordination."),
-        _planned("VESTA Visualization", "view_in_ar", 4, "Prepare structures and volumetric data for VESTA."),
+        Page("Structure Analysis", "category", structure.render),
+        Page("VESTA Visualization", "view_in_ar", vesta.render),
     ],
     "Properties": [
         _planned("Electronic Properties", "show_chart", 5, "Band structure, DOS and band gap."),
