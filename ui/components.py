@@ -1,11 +1,15 @@
 """Building blocks shared by several pages."""
 
 import functools
+import hashlib
 import json
 import logging
 import re
 import sqlite3
+import tempfile
 from collections.abc import Callable
+from fnmatch import fnmatchcase
+from pathlib import Path
 
 import streamlit as st
 
@@ -99,7 +103,103 @@ def pick_structure(key: str):
         return None
 
 
-def ask_agent(module: str, facts: dict, example: str) -> None:
+def pick_calculation(
+    key: str,
+    names: tuple[str, ...],
+    read: Callable[[Path], object],
+    button: str = "Analyze",
+    find: tuple[str, ...] | None = None,
+) -> tuple[str, dict[str, str], object] | None:
+    """Choose a calculation folder or upload its files, then read it.
+
+    `names` are the accepted file names (* allowed); `find` are those that mark a folder.
+    Returns the name, a checksum for each file, and what `read` returned.
+    """
+    from tools.vasp_reader import find_folders
+
+    root = get_settings().database_path.parent / "calculations"
+    source = st.radio("Files", ["Folder", "Upload"], horizontal=True, key=f"{key}_source")
+    if source == "Folder":
+        folders = find_folders(root, find or names) if root.exists() else []
+        if not folders:
+            st.info(f"Copy a calculation folder with {' or '.join(find or names)} into {root} "
+                    "and reload this page.")
+            return None
+        folder = st.selectbox(
+            "Calculation", folders, key=f"{key}_folder",
+            format_func=lambda path: str(path.relative_to(root)),
+        )
+        if st.button(button, type="primary", key=f"{key}_run"):
+            _read_calculation(key, str(folder.relative_to(root)), folder, names, read)
+    else:
+        uploads = st.file_uploader(
+            "Files of one calculation", accept_multiple_files=True, key=f"{key}_files"
+        )
+        st.caption("Keep the original names: " + ", ".join(names))
+        if uploads and st.button(button, type="primary", key=f"{key}_run"):
+            known = [f for f in uploads if any(fnmatchcase(f.name, name) for name in names)]
+            if len(known) < len(uploads):
+                st.warning("Files with other names were ignored.")
+            with tempfile.TemporaryDirectory() as temporary:
+                for file in known:
+                    (Path(temporary) / Path(file.name).name).write_bytes(file.getvalue())
+                _read_calculation(key, "Uploaded files", Path(temporary), names, read)
+    return st.session_state.get(f"{key}_report")
+
+
+def _read_calculation(key, name, folder, names, read) -> None:
+    st.session_state.pop(f"{key}_report", None)
+    try:
+        with st.spinner("Reading files..."):
+            report = read(folder)
+            files = {}
+            for path in sorted(folder.iterdir()):
+                # POTCAR is licensed: not even a checksum of it is passed on.
+                if path.name != "POTCAR" and any(fnmatchcase(path.name, n) for n in names):
+                    with path.open("rb") as file:
+                        files[path.name] = hashlib.file_digest(file, "sha256").hexdigest()
+    except ValueError as error:
+        st.error(str(error))
+    else:
+        st.session_state[f"{key}_report"] = (name, files, report)
+
+
+def show_values(rows: list[tuple[str, float | None, str, int]]) -> None:
+    """Show (quantity, value, unit, decimals). Missing values are named, never zero."""
+    st.dataframe(
+        [
+            {
+                "Quantity": label,
+                "Value": "Not available" if value is None else f"{value:.{digits}f}",
+                "Unit": unit,
+            }
+            for label, value, unit, digits in rows
+        ],
+        hide_index=True,
+    )
+
+
+def show_method(text: str) -> None:
+    with st.expander("Method and formulas"):
+        st.markdown(text)
+
+
+def _plain(value):
+    """Turn NumPy numbers into normal ones for JSON."""
+    return value.item() if hasattr(value, "item") else str(value)
+
+
+def finish(module: str, key: str, facts: dict, example: str) -> None:
+    """Offer the results as a file, then questions about them."""
+    text = json.dumps(facts, ensure_ascii=False, indent=2, default=_plain)
+    st.download_button(
+        "Download results (JSON)", text, f"{key}_results.json", key=f"{key}_json",
+        help="Values, settings and a checksum of each input file",
+    )
+    ask_agent(module, facts, example, key)
+
+
+def ask_agent(module: str, facts: dict, example: str, name: str | None = None) -> None:
     """Let the user ask an agent about computed facts. Nothing is sent before that."""
     st.subheader("Ask the AI")
     try:
@@ -107,13 +207,14 @@ def ask_agent(module: str, facts: dict, example: str) -> None:
     except LLMError as error:
         st.info(f"{error} The results above do not need it.")
         return
-    data = json.dumps(facts, ensure_ascii=False, default=str)
-    with st.form(f"{module}_question"):
+    name = name or module  # one agent can appear twice on a page
+    data = json.dumps(facts, ensure_ascii=False, default=_plain)
+    with st.form(f"{name}_question"):
         question = st.text_input("Question", value=example)
         asked = st.form_submit_button("Ask")
     with st.expander("Data sent with your question"):
         st.json(data, expanded=False)
-    key = f"{module}_answer"
+    key = f"{name}_answer"
     if asked and question.strip():
         st.session_state.pop(key, None)
         try:

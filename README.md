@@ -3,10 +3,11 @@
 A research assistant for computational materials science, focused on Density
 Functional Theory (DFT), MXenes and VASP calculations.
 
-**Status: Phase 4 of 9.** The AI Research Assistant, literature search, paper analyzer,
-materials database search, VASP and Quantum ESPRESSO workspaces, structure analysis and VESTA
-export work. 7 of 27 agents are implemented: Research, Literature, VASP, Quantum ESPRESSO,
-Structure, VESTA and DFT Software.
+**Status: Phase 5 of 9.** The AI Research Assistant, literature search, paper analyzer,
+materials database search, VASP and Quantum ESPRESSO workspaces, structure analysis, VESTA
+export and the six property pages work. 14 of 27 agents are implemented: Research, Literature,
+VASP, Quantum ESPRESSO, Structure, VESTA, DFT Software, Electronic, Magnetic, Mechanical,
+Elastic Tensor, Phonon, Optical and Transport.
 
 ## Install (Windows 10/11)
 
@@ -46,11 +47,28 @@ Your browser opens <http://localhost:8501>. Press `Ctrl+C` in the terminal to st
 - **Materials Database:** search Materials Project, JARVIS-DFT and OQMD by formula, without
   an API key. Materials Project band gaps are not available this way.
 - **VASP Workspace:** check a calculation for common problems, and prepare INCAR, KPOINTS and
-  POSCAR templates. Copy calculation folders into `data/calculations`, or upload the files.
+  POSCAR templates (relaxation, static, DOS, band structure, elastic constants, optics). Copy calculation folders into `data/calculations`, or upload the files.
 - **Quantum ESPRESSO Workspace:** check `pw.x` outputs and prepare input templates.
 - **Structure Analysis:** lattice, symmetry, neighbour distances, layer thickness, vacuum, and
   primitive, conventional or supercells, from POSCAR, CONTCAR or CIF.
 - **VESTA Visualization:** export structures and spin densities for the VESTA program.
+- **Property pages:** put each calculation in its own folder in `data/calculations`, or upload
+  its files. Plots can be saved as PNG, PDF, SVG and CSV, and results as JSON with the settings
+  and a checksum of every input file.
+
+  | Page | Needs | Gives |
+  | --- | --- | --- |
+  | Electronic | `vasprun.xml`, `KPOINTS` for point names | Band structure, gap, DOS, PDOS |
+  | Magnetic | `OUTCAR` (with `LORBIT = 11`) | Moments, comparison of configurations |
+  | Mechanical | `OUTCAR` (`IBRION = 6`, `ISIF = 3`) or a typed matrix | Moduli, stability |
+  | Dynamical | `band.yaml`, `total_dos.dat` from phonopy | Phonon bands, DOS, stability |
+  | Optical | `vasprun.xml` (`LOPTICS = .TRUE.`) | Dielectric function and spectra |
+  | Transport | `.condtens` or `.trace` from BoltzTraP or BoltzTraP2 | σ, S, κₑ, 2D mobility |
+
+  For layers, elastic constants are given in N/m, and absorbance and 2D polarizability do not
+  depend on the vacuum. Limits: spectra of metals lack the free-electron (Drude) part; the
+  relaxation time in transport is your assumption; orbital-projected bands and band structures
+  split over several folders are not supported; Quantum ESPRESSO files are not read here.
 - **Research Project Manager:** create projects, choose a DFT code and change the status.
   Projects can be archived but not deleted.
 - **Research Resources:** links to VASP, VESTA, paper search and materials databases.
@@ -93,7 +111,7 @@ To use another Claude model, set `CLAUDE_MODEL` in `.env`.
 | `app.py` | Starts the app |
 | `ui/sidebar.py` | Sidebar sections and pages |
 | `ui/dashboard.py`, `ui/pages/` | Working pages |
-| `ui/components.py` | Parts shared by several pages |
+| `ui/components.py`, `ui/plots.py` | Parts shared by several pages, and plots |
 | `core/config.py` | Settings and logging |
 | `core/agent_manager.py` | Phases, the agent catalogue and loading of agents |
 | `core/llm.py` | Connection to AI providers (Claude for now) |
@@ -115,6 +133,7 @@ nothing.
 3. Literature and databases: PDF reader, paper search, Materials Project, JARVIS (**done**)
 4. Structure and DFT software: VASP, Quantum ESPRESSO, VESTA, structure analysis (**done**)
 5. Physical properties: electronic, magnetic, mechanical, dynamical, optical, transport
+   (**done**)
 6. Energy: cohesive, formation, surface, work function, charge density, convergence,
    thermodynamics
 7. Comparison of Sc-based MXenes and other materials

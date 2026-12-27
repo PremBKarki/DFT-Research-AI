@@ -6,6 +6,7 @@ OUTCAR is read line by line, so files of several hundred MB do not fill the memo
 import math
 import re
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from tools.findings import Finding, good, problem, warning
@@ -152,8 +153,8 @@ def _is_relaxation(parameters: dict) -> bool:
     return parameters.get("NSW", 0) > 0 and parameters.get("IBRION") in (1, 2, 3)
 
 
-def read_vasprun(path: Path, movable: list | None = None) -> Run:
-    """Read vasprun.xml with pymatgen. An unfinished file raises ValueError."""
+def open_vasprun(path: Path, dos: bool = False, eigenvalues: bool = False):
+    """Open vasprun.xml with pymatgen. An unfinished file raises ValueError."""
     import warnings
 
     from pymatgen.io.vasp import Vasprun
@@ -161,12 +162,34 @@ def read_vasprun(path: Path, movable: list | None = None) -> Run:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            data = Vasprun(
-                path, parse_dos=False, parse_eigen=False, parse_potcar_file=False
+            return Vasprun(
+                path, parse_dos=dos, parse_eigen=eigenvalues, parse_potcar_file=False
             )
     # XML errors are a kind of SyntaxError.
     except (SyntaxError, LookupError, ValueError, AttributeError, TypeError) as error:
         raise ValueError("vasprun.xml is incomplete or damaged.") from error
+
+
+def run_settings(data) -> dict:
+    """Settings that decide whether results can be compared or reproduced."""
+    parameters = data.parameters
+    return {
+        "formula": data.final_structure.composition.reduced_formula,
+        "atoms": len(data.final_structure),
+        "VASP": data.vasp_version,
+        "functional": data.run_type,
+        "ENCUT (eV)": parameters.get("ENMAX") or data.incar.get("ENCUT"),
+        "ISMEAR": parameters.get("ISMEAR"),
+        "SIGMA (eV)": parameters.get("SIGMA"),
+        "ISPIN": parameters.get("ISPIN"),
+        "spin-orbit coupling": bool(parameters.get("LSORBIT")),
+        "k-points in file": len(data.actual_kpoints),
+    }
+
+
+def read_vasprun(path: Path, movable: list | None = None) -> Run:
+    """Read energies, forces and convergence from vasprun.xml."""
+    data = open_vasprun(path)
     names = ("NELM", "EDIFF", "EDIFFG", "NSW", "IBRION", "ISIF", "ISPIN", "ISMEAR", "SIGMA")
     parameters = {n: float(data.parameters[n]) for n in names if n in data.parameters}
     if (cutoff := data.parameters.get("ENMAX") or data.incar.get("ENCUT")) is not None:
@@ -270,10 +293,17 @@ def assess(run: Run) -> list[Finding]:
     return found
 
 
-def find_folders(root: Path) -> list[Path]:
-    """Return folders below root that contain VASP outputs or inputs."""
-    names = {"INCAR", "OSZICAR", "OUTCAR", "vasprun.xml"}
-    return sorted({path.parent for path in root.rglob("*") if path.name in names})
+def find_folders(
+    root: Path, patterns: tuple[str, ...] = ("INCAR", "OSZICAR", "OUTCAR", "vasprun.xml")
+) -> list[Path]:
+    """Return folders below root with a file that matches one of the patterns."""
+    return sorted(
+        {
+            path.parent
+            for path in root.rglob("*")
+            if any(fnmatchcase(path.name, pattern) for pattern in patterns)
+        }
+    )
 
 
 def check_folder(folder: Path) -> dict:

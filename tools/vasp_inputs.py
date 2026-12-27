@@ -3,10 +3,19 @@
 import re
 import warnings
 
+import numpy as np
+
 from tools.findings import Finding, good, problem, warning
 from tools.structure_analyzer import kpoint_grid, layer
 
-KINDS = ("Relaxation", "Static", "Density of states")
+KINDS = (
+    "Relaxation",
+    "Static",
+    "Density of states",
+    "Band structure",
+    "Elastic constants",
+    "Optical properties",
+)
 
 
 def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: bool) -> str:
@@ -18,7 +27,7 @@ def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: b
         f"SYSTEM = {structure.composition.reduced_formula} {kind.lower()}",
         f"ENCUT  = {encut}        # eV; confirm with a convergence test, never below ENMAX",
         "PREC   = Accurate",
-        "EDIFF  = 1E-6       # eV; electronic convergence",
+        f"EDIFF  = {'1E-7' if kind == 'Elastic constants' else '1E-6'}       # eV; electronic convergence",
         "LREAL  = .FALSE.    # exact; Auto is faster for large cells",
     ]
     if kind == "Density of states":
@@ -28,7 +37,14 @@ def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: b
             "NEDOS  = 3001",
             "LORBIT = 11         # DOS for each atom and orbital",
         ]
-    elif metal and kind == "Relaxation":
+    elif kind == "Band structure":
+        lines += [
+            "ICHARG = 11         # keeps the charge; needs CHGCAR from a static run",
+            "ISMEAR = 0          # -5 does not work with k-points on lines",
+            "SIGMA  = 0.05       # eV",
+            "LORBIT = 11",
+        ]
+    elif metal and kind in ("Relaxation", "Elastic constants"):
         lines += ["ISMEAR = 1          # for metals only", "SIGMA  = 0.1        # eV"]
     else:
         lines += ["ISMEAR = 0          # Gaussian smearing", "SIGMA  = 0.05       # eV"]
@@ -41,8 +57,26 @@ def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: b
             ]
         else:
             lines.append("ISIF   = 3          # atoms, cell shape and volume")
+    elif kind == "Elastic constants":
+        lines += [
+            "IBRION = 6          # small displacements and strains; many calculations",
+            "ISIF   = 3          # needed for the elastic constants",
+            "NFREE  = 2",
+            "POTIM  = 0.015      # step size",
+            "NSW    = 1",
+            "# Start from a fully relaxed structure. Test a higher ENCUT: stress converges slowly.",
+        ]
+        if slab:
+            lines.append("# For a layer, only C11, C22, C12 and C66 have a meaning.")
     else:
         lines += ["IBRION = -1", "NSW    = 0"]
+    if kind == "Optical properties":
+        lines += [
+            "LOPTICS = .TRUE.    # leaves out free electrons, so not enough for metals",
+            "CSHIFT = 0.1",
+            "NEDOS  = 3001",
+            "# NBANDS = 2 to 3 times the value in OUTCAR of the static run; test convergence",
+        ]
     if kind == "Static":
         lines += ["LORBIT = 11", "LCHARG = .TRUE.     # CHGCAR for DOS and band structure"]
     if spin:
@@ -61,6 +95,50 @@ def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: b
 def make_kpoints(structure, spacing: float) -> str:
     grid = " ".join(map(str, kpoint_grid(structure, spacing)))
     return f"Spacing {spacing:g} 1/A; confirm with a convergence test\n0\nGamma\n{grid}\n0 0 0\n"
+
+
+def make_band_kpoints(structure, points: int = 40) -> str:
+    """Return a KPOINTS file with lines between the special points of the structure."""
+    if layer(structure)[1] is not None:
+        parts = [_layer_path(structure.lattice)]
+    else:
+        from pymatgen.symmetry.bandstructure import HighSymmKpath
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            path = HighSymmKpath(structure)
+        if len(path.prim) != len(structure) or not np.allclose(
+            path.prim.lattice.matrix, structure.lattice.matrix, atol=0.01
+        ):
+            raise ValueError("The special points are defined for the standard primitive cell. "
+                             "Download it from Structure Analysis (Cell: Primitive), repeat the "
+                             "static run with it, and use it here.")
+        names = path.kpath["kpoints"]
+        parts = [[(name.lstrip("\\"), names[name]) for name in part]
+                 for part in path.kpath["path"]]
+    lines = ["Band structure path", str(points), "Line-mode", "Reciprocal"]
+    for part in parts:
+        for first, last in zip(part, part[1:], strict=False):
+            for name, point in (first, last):
+                x, y, z = (float(value) for value in point)
+                lines.append(f"{x:11.8f} {y:11.8f} {z:11.8f}  ! {name}")
+            lines.append("")
+    return "\n".join(lines)
+
+
+def _layer_path(lattice) -> list[tuple[str, tuple[float, float, float]]]:
+    gamma, equal = lattice.gamma, abs(lattice.a - lattice.b) < 0.01
+    start, m = ("Gamma", (0, 0, 0)), ("M", (0.5, 0, 0))
+    if equal and abs(gamma - 120) < 0.1:
+        return [start, m, ("K", (1 / 3, 1 / 3, 0)), start]
+    if equal and abs(gamma - 60) < 0.1:
+        return [start, m, ("K", (2 / 3, 1 / 3, 0)), start]
+    if abs(gamma - 90) < 0.1:
+        if equal:
+            return [start, ("X", (0.5, 0, 0)), ("M", (0.5, 0.5, 0)), start]
+        return [start, ("X", (0.5, 0, 0)), ("S", (0.5, 0.5, 0)), ("Y", (0, 0.5, 0)), start]
+    raise ValueError("No standard path is known here for an oblique layer. Choose the special "
+                     "points yourself.")
 
 
 def check_inputs(

@@ -7,8 +7,13 @@ from ui import dashboard
 from ui.components import planned_page
 from ui.pages import (
     assistant,
+    dynamical,
+    electronic,
     literature,
+    magnetic,
     materials,
+    mechanical,
+    optical,
     papers,
     projects,
     quantum_espresso,
@@ -16,6 +21,7 @@ from ui.pages import (
     settings,
     software,
     structure,
+    transport,
     vasp,
     vesta,
 )
@@ -55,12 +61,12 @@ SECTIONS: dict[str, list[Page]] = {
         Page("VESTA Visualization", "view_in_ar", vesta.render),
     ],
     "Properties": [
-        _planned("Electronic Properties", "show_chart", 5, "Band structure, DOS and band gap."),
-        _planned("Magnetic Properties", "explore", 5, "Magnetic moments and configurations."),
-        _planned("Mechanical Properties", "compress", 5, "Elastic constants, moduli and mechanical stability."),
-        _planned("Dynamical Properties", "waves", 5, "Phonon dispersion and dynamical stability."),
-        _planned("Optical Properties", "light_mode", 5, "Dielectric function and derived optical spectra."),
-        _planned("Transport Properties", "bolt", 5, "Conductivity, Seebeck coefficient and related properties."),
+        Page("Electronic Properties", "show_chart", electronic.render),
+        Page("Magnetic Properties", "explore", magnetic.render),
+        Page("Mechanical Properties", "compress", mechanical.render),
+        Page("Dynamical Properties", "waves", dynamical.render),
+        Page("Optical Properties", "light_mode", optical.render),
+        Page("Transport Properties", "bolt", transport.render),
     ],
     "Energy and stability": [
         _planned("Cohesive Energy", "hub", 6, "Energy needed to separate a material into isolated atoms."),

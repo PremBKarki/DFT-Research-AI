@@ -1,15 +1,19 @@
 """Check VASP calculations and prepare input files."""
 
-import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
 import streamlit as st
 
-from core.config import get_settings
 from tools import vasp_reader
-from tools.vasp_inputs import KINDS, make_incar, make_kpoints
-from ui.components import ask_agent, pick_structure, show_findings, storage_errors
+from tools.vasp_inputs import KINDS, make_band_kpoints, make_incar, make_kpoints
+from ui.components import (
+    ask_agent,
+    pick_calculation,
+    pick_structure,
+    show_findings,
+    storage_errors,
+)
 
 
 @storage_errors
@@ -23,41 +27,19 @@ def render() -> None:
 
 
 def _check() -> None:
-    root = get_settings().database_path.parent / "calculations"
-    folders = vasp_reader.find_folders(root) if root.exists() else []
-    source = st.radio("Files", ["Folder", "Upload"], horizontal=True)
-    if source == "Folder":
-        if not folders:
-            st.info(f"Copy a calculation folder into {root} and reload this page.")
-            return
-        folder = st.selectbox(
-            "Calculation", folders, format_func=lambda path: str(path.relative_to(root))
-        )
-        if st.button("Check", type="primary"):
-            _run_check(folder.name, folder)
-    else:
-        uploads = st.file_uploader(
-            "VASP files of one calculation", accept_multiple_files=True, key="vasp_files"
-        )
-        st.caption("Keep the original names: " + ", ".join(vasp_reader.FILES))
-        if uploads and st.button("Check", type="primary"):
-            known = [file for file in uploads if file.name in vasp_reader.FILES]
-            if len(known) < len(uploads):
-                st.warning("Files with other names were ignored.")
-            with tempfile.TemporaryDirectory() as temporary:
-                for file in known:
-                    (Path(temporary) / file.name).write_bytes(file.getvalue())
-                _run_check("Uploaded files", Path(temporary))
-    if "vasp_report" in st.session_state:
-        _show(*st.session_state["vasp_report"])
+    picked = pick_calculation(
+        "vasp", vasp_reader.FILES, _read, "Check",
+        find=("INCAR", "OSZICAR", "OUTCAR", "vasprun.xml"),
+    )
+    if picked is not None:
+        name, _, (report, incar) = picked
+        _show(name, report, incar)
 
 
-def _run_check(name: str, folder: Path) -> None:
-    with st.spinner("Reading files..."):
-        report = vasp_reader.check_folder(folder)
-        incar = folder / "INCAR"
-        text = incar.read_text(encoding="utf-8", errors="replace") if incar.is_file() else None
-    st.session_state["vasp_report"] = (name, report, text)
+def _read(folder: Path) -> tuple[dict, str | None]:
+    incar = folder / "INCAR"
+    text = incar.read_text(encoding="utf-8", errors="replace") if incar.is_file() else None
+    return vasp_reader.check_folder(folder), text
 
 
 def _show(name: str, report: dict, incar: str | None) -> None:
@@ -152,10 +134,19 @@ def _prepare() -> None:
     vdw = right.checkbox("Van der Waals correction (DFT-D3)")
     vacuum = layer(structure)[1]
     if vacuum is not None:
-        st.info(f"Slab with {vacuum:.1f} Å vacuum along c: one k-point along c, fixed cell.")
+        st.info(f"Slab with {vacuum:.1f} Å vacuum along c: no k-points along c, fixed cell.")
+    try:
+        kpoints = (
+            make_band_kpoints(structure)
+            if kind == "Band structure"
+            else make_kpoints(structure, spacing)
+        )
+    except ValueError as error:
+        st.error(str(error))
+        return
     files = {
         "INCAR": make_incar(structure, kind, int(encut), spin, metal, vdw),
-        "KPOINTS": make_kpoints(structure, spacing),
+        "KPOINTS": kpoints,
         "POSCAR": to_poscar(structure),
     }
     for name, text in files.items():

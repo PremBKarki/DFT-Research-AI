@@ -12,9 +12,13 @@ pymupdf>=2.3,<3
 pymatgen-core>=2026.12,<2027.12
 spglib>=2.8,<3
 
+# Phase 5: numbers and plots
+numpy>=2.5,<3
+plotly>=7.3,<8
+matplotlib>=3.11,<4
+
 # Testing
 pytest>=9.2,<10
 
 # Added when the phase that needs them begins:
-#   Phase 5: scipy, matplotlib, plotly, phonopy
 #   Phase 9: langgraph
