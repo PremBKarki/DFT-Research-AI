@@ -12,6 +12,11 @@ def render() -> None:
     settings = get_settings()
     st.title("Settings")
 
+    if settings.demo:
+        st.info("This is the online demo. AI answers are switched off, and your data is deleted "
+                "when you leave. Install the app on your own computer for real work.")
+        return
+
     st.header("Claude API")
     st.write(f"Model: `{settings.claude_model}`")
     if settings.has_api_key:

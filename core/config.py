@@ -3,6 +3,7 @@
 import logging
 import os
 import threading
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -15,6 +16,8 @@ CURRENT_PHASE = 9
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 ROOT = Path(__file__).resolve().parent.parent
 _logging_lock = threading.Lock()
+# Set only by the online demo, where every visitor has separate data.
+_visitor: ContextVar["Settings | None"] = ContextVar("visitor", default=None)
 
 
 @dataclass(frozen=True)
@@ -26,10 +29,17 @@ class Settings:
     openalex_api_key: str = field(default="", repr=False)
     claude_model: str = DEFAULT_CLAUDE_MODEL
     llm_provider: str = "claude"
+    exports_path: Path = ROOT / "outputs" / "exports"
+    demo: bool = False
 
     @property
     def has_api_key(self) -> bool:
         return bool(self.anthropic_api_key)
+
+
+def use_settings(settings: Settings | None) -> None:
+    """Use these settings for the current visitor instead of .env."""
+    _visitor.set(settings)
 
 
 def get_settings() -> Settings:
@@ -37,6 +47,8 @@ def get_settings() -> Settings:
 
     The file is read on every call, so changes apply without restarting the app.
     """
+    if visitor := _visitor.get():
+        return visitor
     values = {**dotenv_values(ROOT / ".env"), **os.environ}
 
     def read(name: str, default: str = "") -> str:

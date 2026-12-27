@@ -184,6 +184,8 @@ def warm_up() -> None:
 
 def get_provider(settings: Settings) -> Provider:
     """Return the provider chosen by LLM_PROVIDER in .env."""
+    if settings.demo:
+        raise LLMError("AI answers are switched off in this demo.")
     if settings.llm_provider not in _PROVIDERS:
         raise LLMError(
             f'"{settings.llm_provider}" is not supported. '

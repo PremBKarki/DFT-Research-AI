@@ -103,6 +103,7 @@ Then use `start.bat`. It installs packages again if the list has changed.
 - The app has no login. It accepts connections only from your own computer. Do not change
   `address` in `.streamlit/config.toml` to share it in a network: everyone there could read your
   data and spend your API credit.
+  To show the app to others, use the [online demo](ONLINE_DEMO.md).
 - Keep the key only in `.env`. If it was ever shown to someone, delete it in the Claude Console and
   create a new one.
 - Set a monthly spending limit in the Claude Console.

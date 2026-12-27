@@ -5,7 +5,7 @@ from dataclasses import asdict
 import numpy as np
 import streamlit as st
 
-from core.config import ROOT
+from core.config import get_settings
 from tools import charge_density as charge
 from ui.components import (
     finish,
@@ -68,7 +68,7 @@ def _difference() -> None:
     st.caption("Above zero: electrons gained. Below zero: electrons lost.")
     if st.button("Save for VESTA"):
         label = "_".join(whole.replace("\\", "/").split("/"))
-        target = ROOT / "outputs" / "exports" / f"{label}_charge_difference.vasp"
+        target = get_settings().exports_path / f"{label}_charge_difference.vasp"
         try:
             with st.spinner("Writing..."):
                 charge.write_grid(structure, change, target)

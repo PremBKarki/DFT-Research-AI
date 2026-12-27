@@ -5,7 +5,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from core.config import ROOT, get_settings
+from core.config import get_settings
 from ui.components import ask_agent, pick_structure, storage_errors
 
 
@@ -71,7 +71,7 @@ def _density() -> None:
         from tools.volumetric import write_spin_density
 
         label = "_".join(source.relative_to(root).parent.parts) or "calculation"
-        target = ROOT / "outputs" / "exports" / f"{label}_spin_density.vasp"
+        target = get_settings().exports_path / f"{label}_spin_density.vasp"
         try:
             with st.spinner("Reading CHGCAR. Large files take a while..."):
                 moment = write_spin_density(source, target)

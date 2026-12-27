@@ -1,9 +1,11 @@
 """Phase 6 pages and agents."""
 
 import json
+from dataclasses import replace
 
 import numpy as np
 import pytest
+from pymatgen.core import Lattice, Structure
 from pymatgen.io.vasp import Chgcar, Poscar, VolumetricData
 
 from core.agent_manager import AGENTS, load_agent
@@ -140,3 +142,18 @@ def test_energy_agents_use_the_shared_rules(claude):
     for module in modules:
         assert load_agent(module).respond(provider, "{}", "Hello")
         assert "never estimate it" in claude.requests[-1]["body"]["system"]
+
+
+def test_charge_difference_is_saved_for_vesta(calculations, tmp_path, monkeypatch):
+    for name in ("Sc2N", "Sc"):
+        (calculations / name).mkdir()
+        (calculations / name / "CHGCAR").touch()
+    settings = replace(get_settings(), exports_path=tmp_path / "exports")
+    monkeypatch.setattr("ui.pages.charge.get_settings", lambda: settings)
+    app = _open("charge")
+    structure = Structure(Lattice.orthorhombic(3, 3, 10), ["Sc"], [[0, 0, 0.5]])
+    app.session_state["charge_difference"] = (
+        "Sc2N", ["Sc", "N"], structure, np.zeros((4, 4, 8)), np.linspace(0, 10, 8), np.zeros(8))
+    _press(app.run(), "Save for VESTA")
+    assert not app.exception
+    assert (tmp_path / "exports" / "Sc2N_charge_difference.vasp").is_file()

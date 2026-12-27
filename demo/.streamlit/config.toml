@@ -1,0 +1,6 @@
+# Settings of the online demo only. They take priority over .streamlit/config.toml.
+[server]
+# The host's own network must reach the app. On your computer, use ../.streamlit instead.
+address = "0.0.0.0"
+# Megabytes for one file: the free server has little memory.
+maxUploadSize = 30

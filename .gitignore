@@ -1,6 +1,6 @@
 # Secrets
 .env
-.streamlit/secrets.toml
+secrets.toml
 
 # Python
 .venv/
@@ -24,6 +24,9 @@ CHGCAR*
 CHG
 vasprun*.xml
 OUTCAR*
+# Public test files for the online demo, listed in demo/examples/SOURCES.md
+!demo/examples/*/OUTCAR.gz
+!demo/examples/*/vasprun.xml.gz
 
 # Editors / OS
 .vscode/

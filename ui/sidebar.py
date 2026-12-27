@@ -3,6 +3,8 @@
 from collections.abc import Callable
 from typing import NamedTuple
 
+import streamlit as st
+
 from ui import dashboard
 from ui.pages import (
     assistant,
@@ -92,3 +94,23 @@ SECTIONS: dict[str, list[Page]] = {
 }
 
 PAGES = [page for pages in SECTIONS.values() for page in pages]
+
+
+def show_page() -> None:
+    """Draw the sidebar and the chosen page."""
+    st.navigation(
+        {
+            section: [
+                st.Page(
+                    page.render,
+                    title=page.title,
+                    icon=f":material/{page.icon}:",
+                    url_path=page.slug,
+                    default=page.title == "Dashboard",
+                )
+                for page in pages
+            ]
+            for section, pages in SECTIONS.items()
+        },
+        expanded=True,
+    ).run()
