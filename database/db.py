@@ -88,6 +88,14 @@ CREATE TABLE IF NOT EXISTS manuscripts (
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 )
 """,
+    """
+CREATE TABLE IF NOT EXISTS workflow_runs (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+)
+""",
 )
 
 

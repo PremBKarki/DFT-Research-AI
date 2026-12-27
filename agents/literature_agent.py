@@ -6,7 +6,7 @@ against the PDF. The language model is not trusted to check itself.
 
 from pydantic import BaseModel, Field
 
-from agents.base import write
+from agents.base import explain, write
 from core.llm import Completion, Provider
 from tools.pdf_reader import quote_is_on_page, value_is_in_quote
 
@@ -89,3 +89,17 @@ def analyze(provider: Provider, pages: list[str]) -> tuple[dict, Completion]:
 def compare(provider: Provider, papers_json: str) -> str:
     """Compare analyzed papers and return Markdown text."""
     return write(provider, COMPARE_PROMPT, papers_json)
+
+
+REVIEW_PROMPT = """\
+You review search results for a physics researcher who plans a computational study. The facts \
+list papers with a number, title and usually an abstract. You have not read the papers \
+themselves. Say what the abstracts report about the material and the goal, which papers to read \
+first, and which gaps the study could fill. Cite with the given numbers, such as [3]. Describe \
+the findings of a paper only if its abstract is given. Say if papers do not fit the topic. The \
+list comes from one search and is not complete, so a gap is only a possible gap."""
+
+
+def respond(provider: Provider, facts: str, question: str) -> str:
+    """Review papers found by a search, from their abstracts."""
+    return explain(provider, REVIEW_PROMPT, facts, f"The researcher's goal is: {question}")

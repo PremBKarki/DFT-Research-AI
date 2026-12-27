@@ -3,10 +3,9 @@
 A research assistant for computational materials science, focused on Density
 Functional Theory (DFT), MXenes and VASP calculations.
 
-**Status: Phase 8 of 9.** The AI Research Assistant, literature search, paper analyzer,
-materials database search, VASP and Quantum ESPRESSO workspaces, structure analysis, VESTA
-export, the six property pages, the seven energy pages, Material Comparison and Scientific
-Writing work. 23 of 27 agents are implemented; ABINIT, GPAW, CP2K and WIEN2k follow.
+**Status: all 9 phases are finished.** The 28 pages and 27 agents are implemented. Calculations
+themselves run outside this app, on Linux workstations or clusters. New here? Read the
+[user guide](docs/USER_GUIDE.md).
 
 ## Install (Windows 10/11)
 
@@ -19,6 +18,9 @@ cd DFT-Research-AI
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
+
+Or double-click `start.bat`: it does the last two steps, installs exactly the tested versions
+(`constraints.txt`) and starts the app.
 
 A virtual environment (`.venv`) keeps this project's packages separate from the rest
 of your computer. The commands here call its Python directly, so you do not need to
@@ -36,8 +38,11 @@ Your browser opens <http://localhost:8501>. Press `Ctrl+C` in the terminal to st
 
 - **Dashboard:** recent projects and development progress.
 - **AI Research Assistant:** ask about DFT theory, methods and planning. Conversations are
-  saved in the local database. The assistant cannot yet read files, search papers or run
-  calculations, and its answers must be checked before use.
+  saved in the local database. Under **Workflows**, several agents work on the same data at the
+  same time and the Research Agent combines their reports: explain up to six calculation folders,
+  or plan a study from database entries and papers. You see the data and the number of paid
+  requests first. Limits: the chat itself cannot open files or search; the Literature Agent sees
+  abstracts, not full papers; agents never start calculations; answers must be checked.
 - **Literature Search:** search OpenAlex (or Crossref if it is unavailable), save papers and
   download their BibTeX from doi.org.
 - **Research Paper Analyzer:** Claude extracts methods and results from a PDF. The app then
@@ -105,9 +110,12 @@ Your browser opens <http://localhost:8501>. Press `Ctrl+C` in the terminal to st
 - **Research Project Manager:** create projects, choose a DFT code and change the status.
   Projects can be archived but not deleted.
 - **Research Resources:** links to VASP, VESTA, paper search and materials databases.
-- **DFT Software Center:** DFT packages, access terms, file formats and what is installed.
+- **DFT Software Center:** 20 DFT packages with documentation, access terms, properties,
+  installation, file formats and what is installed. Check outputs and prepare templates of ABINIT,
+  GPAW, CP2K and WIEN2k. Limits: these results cannot be used on the property and energy pages,
+  which read VASP files; band structures and DOS of these programs are not plotted; the GPAW
+  reader follows its source code and was not tested with a real output.
 - **Settings:** set up and test the Claude connection, and see where your data is stored.
-- **Other pages:** state what is planned and in which phase.
 - **Light/dark theme:** use the menu at the top right, under Settings.
 
 ## API key (for the AI Research Assistant)
@@ -128,7 +136,8 @@ paper analyzer sends the full text of the paper, so check that you may share unp
 manuscripts. Scientific Writing sends the selected results, papers' titles and extracted
 content, and your notes; you can view the data first. Projects are not sent.
 The VASP, structure and similar pages send nothing until you press Ask; you can view the data
-first. POTCAR contents are never read beyond the potential's name, functional and cutoff. Search words go to the literature and materials services. Do not enter confidential data you may not share.
+first. Below each answer, the app lists numbers that are not in the data that were sent. A workflow
+sends the shown data to several agents, and their reports to the Research Agent. POTCAR contents are never read beyond the potential's name, functional and cutoff. Search words go to the literature and materials services. Do not enter confidential data you may not share.
 
 To use another Claude model, set `CLAUDE_MODEL` in `.env`.
 
@@ -138,26 +147,31 @@ To use another Claude model, set `CLAUDE_MODEL` in `.env`.
 .venv\Scripts\python.exe -m pytest
 ```
 
+The tests can also run at the same time in several windows, one file each, because every test has
+its own database.
+
 ## Project layout
 
 | Path | Purpose |
 | --- | --- |
-| `app.py` | Starts the app |
+| `app.py`, `start.bat` | Starts the app |
+| `docs/USER_GUIDE.md` | Typical work, backup, safety and problems |
 | `ui/sidebar.py` | Sidebar sections and pages |
 | `ui/dashboard.py`, `ui/pages/` | Working pages |
 | `ui/components.py`, `ui/plots.py`, `ui/energy_inputs.py` | Parts shared by several pages, and plots |
 | `core/config.py` | Settings and logging |
 | `core/agent_manager.py` | Phases, the agent catalogue and loading of agents |
 | `core/llm.py` | Connection to AI providers (Claude for now) |
+| `core/workflow_manager.py`, `core/workflows.py` | Agents working together, and what each receives |
 | `agents/` | Working agents |
 | `tools/` | Search, file reading, checks and calculations, without AI |
 | `core/resources.py`, `core/software_registry.py` | Websites and DFT packages |
-| `database/` | SQLite storage of projects, conversations, papers and saved results |
+| `database/` | SQLite storage of projects, conversations, papers, saved results and workflow results |
 | `data/`, `outputs/` | Your papers, calculations and results (ignored by Git) |
 | `tests/` | Automated tests |
 
-Agents and tools are added in the phases that implement them, so the project never
-contains empty modules that look functional. Tests use a simulated Claude server and cost
+The project contains no empty modules that look functional. The workflows are plain Python:
+LangGraph was considered, but independent agents followed by one summary do not need it. Tests use a simulated Claude server and cost
 nothing.
 
 ## Roadmap
@@ -173,6 +187,10 @@ nothing.
 7. Comparison of Sc-based MXenes and other materials (**done**)
 8. Scientific writing: LaTeX, BibTeX, reports (**done**)
 9. Final integration, ABINIT, GPAW, CP2K and WIEN2k, multi-agent workflows, documentation
+   (**done**)
+
+Possible next steps: use results of the other programs on the property pages, and submit and
+monitor jobs on a cluster, with approval for each job.
 
 ## Principles
 

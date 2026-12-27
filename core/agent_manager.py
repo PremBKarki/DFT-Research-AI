@@ -313,8 +313,3 @@ def load_agent(module: str) -> ModuleType:
     if agent is None or agent.phase > CURRENT_PHASE:
         raise ValueError(f"Agent not available: {module}")
     return import_module(f"agents.{module}")
-
-
-def agents_for_page(page: str) -> list[AgentInfo]:
-    """Return the agents shown on a dashboard page."""
-    return [agent for agent in AGENTS if page in agent.pages]

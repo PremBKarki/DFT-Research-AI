@@ -22,6 +22,3 @@ scipy>=1.18,<2
 
 # Testing
 pytest>=9.2,<10
-
-# Added when the phase that needs them begins:
-#   Phase 9: langgraph

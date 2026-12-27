@@ -1,5 +1,8 @@
 """Claude connection and Research Agent, against the simulated server."""
 
+import subprocess
+import sys
+
 import pytest
 
 from agents import research_agent
@@ -76,7 +79,13 @@ def test_env_file_changes_apply_without_restart(tmp_path, monkeypatch):
     assert config.get_settings().has_api_key
 
 
-def test_planned_agents_cannot_be_loaded():
+def test_only_agents_of_the_catalogue_are_loaded():
     assert load_agent("research_agent") is research_agent
     with pytest.raises(ValueError):
-        load_agent("abinit_agent")
+        load_agent("base")
+
+
+def test_pages_do_not_wait_for_the_claude_package():
+    code = ("import sys; from core.llm import get_provider; from core.config import Settings; "
+            "get_provider(Settings(None, 'INFO', 'key')); sys.exit('anthropic' in sys.modules)")
+    assert subprocess.run([sys.executable, "-c", code], cwd=config.ROOT).returncode == 0

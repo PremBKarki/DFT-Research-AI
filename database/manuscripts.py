@@ -1,6 +1,7 @@
 """Saved manuscripts. Like projects, they have no delete function."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from database.db import connect
@@ -9,6 +10,7 @@ EMPTY = {
     "title": "", "authors": "", "affiliation": "", "materials": [], "sources": [], "forms": [],
     "papers": [], "figures": [], "equations": [],
     "sections": {}, "previous": {}, "notes": {}, "models": {},
+    "drafts": {},  # section -> [text, model]: AI drafts that wait for a decision
 }
 
 
@@ -31,12 +33,26 @@ def update(path: Path, number: int, **changes) -> None:
     """Change some parts. The row is read again, so other parts stay as they are."""
     if unknown := changes.keys() - EMPTY.keys():
         raise ValueError(f"Unknown parts: {', '.join(unknown)}")
+    _change(path, number, lambda data: data | changes)
+
+
+def save_draft(path: Path, number: int, section: str, draft: tuple[str, str] | None) -> None:
+    """Keep an AI draft, or remove it with None. Safe for several sections at once."""
+
+    def change(data: dict) -> dict:
+        others = {name: kept for name, kept in data["drafts"].items() if name != section}
+        return data | {"drafts": others | ({section: list(draft)} if draft else {})}
+
+    _change(path, number, change)
+
+
+def _change(path: Path, number: int, change: Callable[[dict], dict]) -> None:
     with connect(path) as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT data FROM manuscripts WHERE id = ?", (number,)).fetchone()
         if row is None:
             raise ValueError("That manuscript no longer exists.")
-        data = EMPTY | json.loads(row["data"]) | changes
+        data = change(EMPTY | json.loads(row["data"]))
         db.execute("UPDATE manuscripts SET data = ?, updated_at = datetime('now', 'localtime') "
                    "WHERE id = ?", (json.dumps(data), number))
 

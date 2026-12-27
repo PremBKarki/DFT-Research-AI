@@ -11,12 +11,18 @@ from core.agent_manager import load_agent
 from core.config import get_settings
 from core.llm import Completion, LLMError, get_provider
 from database import conversations
+from ui.pages import workflows
 
 log = logging.getLogger("dft.ui")
 
 
 def render() -> None:
     st.title("AI Research Assistant")
+    view = st.radio("View", ["Chat", "Workflows"], horizontal=True, key="assistant_view",
+                    label_visibility="collapsed")
+    if view == "Workflows":
+        workflows.render()
+        return
     st.write("Ask about DFT theory, methods and planning your calculations.")
 
     settings = get_settings()

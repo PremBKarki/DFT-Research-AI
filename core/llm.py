@@ -7,10 +7,11 @@ one class with the same methods and adding it to `_PROVIDERS`.
 import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import cached_property
+from importlib import import_module
+from threading import Thread
 from typing import Protocol
 
-import anthropic
-import httpx2
 from pydantic import BaseModel, ValidationError
 
 from core.config import Settings
@@ -52,7 +53,14 @@ class ClaudeProvider:
         if not settings.has_api_key:
             raise LLMError("No Claude API key is set.")
         self._model = settings.claude_model
-        self._client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+        self._key = settings.anthropic_api_key
+
+    @cached_property
+    def _client(self):
+        # Loading this package takes seconds, so pages must not wait for it.
+        import anthropic
+
+        return anthropic.Anthropic(api_key=self._key)
 
     def _request(self, system: str, messages: list[dict], **extra):
         options = {}
@@ -81,7 +89,7 @@ class ClaudeProvider:
             ) as stream:
                 yield from stream.text_stream
                 message = stream.get_final_message()
-        except (anthropic.APIError, httpx2.HTTPError) as error:
+        except _errors() as error:
             raise _explain(error) from error
 
         yield _completion(message)
@@ -95,7 +103,7 @@ class ClaudeProvider:
                 system, [{"role": "user", "content": text}], output_format=form
             ) as stream:
                 message = stream.get_final_message()
-        except (anthropic.APIError, httpx2.HTTPError) as error:
+        except _errors() as error:
             raise _explain(error) from error
         except (ValidationError, ValueError) as error:  # cut short or malformed
             log.error("Extraction failed: %s", type(error).__name__)
@@ -109,7 +117,7 @@ class ClaudeProvider:
     def check(self) -> str:
         try:
             return self._client.models.retrieve(self._model).display_name
-        except (anthropic.APIError, httpx2.HTTPError) as error:
+        except _errors() as error:
             raise _explain(error) from error
 
 
@@ -129,8 +137,18 @@ def _completion(message) -> Completion:
     )
 
 
+def _errors() -> tuple[type[Exception], ...]:
+    import anthropic
+    import httpx2
+
+    return anthropic.APIError, httpx2.HTTPError
+
+
 def _explain(error: Exception) -> LLMError:
     """Log technical details and return a message the user can act on."""
+    import anthropic
+    import httpx2
+
     log.error(
         "Claude API error: %s, status %s, request %s",
         type(error).__name__,
@@ -157,6 +175,11 @@ def _explain(error: Exception) -> LLMError:
 
 
 _PROVIDERS = {"claude": ClaudeProvider}
+
+
+def warm_up() -> None:
+    """Load the Claude package in the background, so that the first answer starts sooner."""
+    Thread(target=import_module, args=("anthropic",), daemon=True).start()
 
 
 def get_provider(settings: Settings) -> Provider:

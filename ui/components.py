@@ -13,10 +13,11 @@ from pathlib import Path
 
 import streamlit as st
 
-from core.agent_manager import agents_for_page, load_agent
-from core.config import CURRENT_PHASE, get_settings
+from core.agent_manager import load_agent
+from core.config import get_settings
 from core.llm import LLMError, get_provider
 from database import db
+from tools.number_check import unknown_numbers
 
 log = logging.getLogger("dft.ui")
 
@@ -239,14 +240,11 @@ def ask_agent(module: str, facts: dict, example: str, name: str | None = None) -
             st.session_state[key] = (data, answer)
     if key in st.session_state and st.session_state[key][0] == data:
         st.markdown(st.session_state[key][1])
+        show_unknown_numbers(unknown_numbers(st.session_state[key][1], data + question))
 
 
-def planned_agents(page: str) -> None:
-    """Describe the agents that will work on a page."""
-    for agent in agents_for_page(page):
-        if agent.phase <= CURRENT_PHASE:
-            continue
-        with st.container(border=True):
-            st.subheader(f"{agent.name} Agent")
-            st.caption(f"Planned for Phase {agent.phase}. Not available yet.")
-            st.markdown("\n".join(f"- {item}" for item in agent.capabilities))
+def show_unknown_numbers(numbers: list[str]) -> None:
+    if numbers:
+        st.warning(f"These numbers of the answer are not in the data that was sent: "
+                   f"{', '.join(numbers)}. They can be general advice or the AI's own arithmetic. "
+                   "Check them before you use them.")

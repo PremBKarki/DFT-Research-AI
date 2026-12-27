@@ -1,0 +1,120 @@
+# User guide
+
+This guide shows typical work from start to finish. The [README](../README.md) lists what each
+page needs and its limits.
+
+## Start and stop
+
+Double-click `start.bat` in the project folder. The first start creates `.venv` and installs the
+packages. It needs the internet and can take 10 minutes or more: let it finish, and do not start it
+twice. Later starts take seconds. The app
+opens at <http://localhost:8501>. Close the black window to stop it.
+
+If Windows shows a SmartScreen warning, choose **More info**, then **Run anyway**, or use the
+commands in the README.
+
+## Where to put your files
+
+```text
+data/calculations/
+    Sc4N3_relax/      OUTCAR  CONTCAR  KPOINTS
+    Sc4N3_bands/      vasprun.xml  KPOINTS
+    Sc4N3_phonons/    band.yaml  total_dos.dat
+    Sc_bulk/          OUTCAR
+```
+
+One folder per calculation, with the original file names. Copy the files: the app reads them and
+never changes them. Every page with **Folder** lists these folders after a reload. Small files can
+also be uploaded.
+
+## From calculations to a manuscript
+
+1. **VASP Workspace:** check each run. Repeat runs with a red message before you go on.
+2. **Convergence Analysis:** confirm ENCUT and the k-point grid.
+3. **Property and energy pages:** analyze the runs. Press **Add to Material Comparison** for each
+   result that you want to keep.
+4. **Material Comparison:** add database and literature values, read the warnings, and export
+   tables and plots.
+5. **Literature Search:** save the papers you want to cite.
+6. **Scientific Writing:** choose materials and papers, write or draft the sections, read every
+   sentence, and export.
+
+## Work with several agents
+
+Open **AI Research Assistant** and choose **Workflows**.
+
+- **Explain calculations** reads up to six folders. The app suggests an agent for each kind of
+  result it finds, for example VASP, Structure, Electronic and Phonon. You can remove some.
+- **Plan a study** searches three databases and the literature for a material. The Material
+  Comparison, Literature and DFT Software agents report, and the Research Agent writes a plan.
+- **Earlier results** shows everything that was saved.
+
+In **Scientific Writing**, one button drafts all empty sections at the same time. Drafts wait until
+you accept or discard them.
+
+Before anything is sent, the page shows the data, the agents and the number of paid requests.
+Finished reports are saved even if you leave the page early.
+
+### How far to trust the answers
+
+| The app checks | The app cannot check |
+| --- | --- |
+| Numbers that are not in the data (listed below the answer) | Whether a number is used for the right thing |
+| Citations that are not in the list of papers | Whether a paper really supports the sentence |
+| Quotations and values from PDFs against the page | Explanations and conclusions in words |
+
+A number without a warning only means that the data contain such a number.
+
+## ABINIT, GPAW, CP2K and WIEN2k
+
+In **DFT Software Center**, use **Check an output** and **Prepare input**. The app does not run
+these programs. They need Linux (or WSL), and WIEN2k needs a licence.
+
+| Program | File to check | Template |
+| --- | --- | --- |
+| ABINIT | Main output, `.abo` or `.out` | `.abi` file |
+| CP2K | Output, `.out` | `.inp` file |
+| GPAW | Text file given by `txt=` | Python script, which the app never runs |
+| WIEN2k | `case.scf` | List of commands, and a CIF file for `cif2struct` |
+
+- Total energies of different programs cannot be compared.
+- GPAW energies are relative to isolated atoms.
+- WIEN2k's `case.scf` does not state convergence. The app compares the last three iterations;
+  `case.dayfile` decides.
+- The GPAW reader follows GPAW's source code and was not tested with an output of a real run.
+  Compare the first results with your file.
+
+## Back up and move
+
+Everything of value is in two places: the `data` folder (the database `dft_research.db`, papers and
+calculations) and `.env` (your key). Stop the app, then copy both to another disk. Git does **not**
+save them. On a new computer, clone the project, copy both back and start `start.bat`.
+
+## Update
+
+```powershell
+git pull
+```
+
+Then use `start.bat`. It installs packages again if the list has changed.
+
+## Safety
+
+- The app has no login. It accepts connections only from your own computer. Do not change
+  `address` in `.streamlit/config.toml` to share it in a network: everyone there could read your
+  data and spend your API credit.
+- Keep the key only in `.env`. If it was ever shown to someone, delete it in the Claude Console and
+  create a new one.
+- Set a monthly spending limit in the Claude Console.
+
+## If something goes wrong
+
+| Problem | What to do |
+| --- | --- |
+| Python was not found | Install Python 3.13 from python.org, then use `start.bat` again |
+| Installation failed | Check the internet connection. If it continues, delete `.venv` and start again |
+| Port 8501 is in use | The app is already open, or starts at 8502: read the address in the window |
+| A folder is not listed | It needs one of the named files. Reload the page |
+| "Too many requests" | Wait a minute, or choose fewer agents |
+| "Credit balance is too low" | Add credit in the Claude Console |
+| Any other error | Read the last lines of `logs/app.log` |

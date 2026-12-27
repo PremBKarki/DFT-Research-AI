@@ -3,9 +3,11 @@
 import io
 import re
 import zipfile
+from functools import partial
 
 import streamlit as st
 
+from core import workflow_manager
 from core.agent_manager import load_agent
 from core.config import get_settings
 from core.llm import LLMError, get_provider
@@ -221,28 +223,64 @@ def _draft(path, number, name, details, data, labels, text) -> None:
         revise = right.form_submit_button("Revise the text above", disabled=not text.strip())
     with st.expander("Data sent with your request"):
         st.json(facts, expanded=False)
-    key = f"draft_text_{number}_{name}"
     if new or revise:
-        st.session_state.pop(key, None)
         notes = notes.strip()
         manuscripts.update(path, number, notes=details["notes"] | {name: notes})
         details["notes"] = details["notes"] | {name: notes}
         try:
             with st.spinner("Writing. This can take a few minutes..."):
-                st.session_state[key] = load_agent("writing_agent").draft(
+                new_draft = load_agent("writing_agent").draft(
                     provider, name, facts, notes, text if revise else "")
+            # Drafts cost money, so they are saved at once.
+            manuscripts.save_draft(path, number, name, new_draft)
+            details["drafts"] = details["drafts"] | {name: new_draft}
         except LLMError as error:
             st.error(str(error))
-    if key not in st.session_state:
+    _draft_all(path, number, details, provider, facts)
+    if name not in details["drafts"]:
         return
-    draft, model = st.session_state[key]
+    draft, model = details["drafts"][name]
     st.write(f"**Draft by {model}.** Nothing is changed until you accept it.")
     _preview(draft, data, details["notes"].get(name, ""), labels)
-    if st.button("Use this draft", key=f"use_{number}"):
+    left, right = st.columns(2)
+    if left.button("Use this draft", key=f"use_{number}"):
         manuscripts.write_section(path, number, name, draft, model)
-        st.session_state.pop(key)
+        manuscripts.save_draft(path, number, name, None)
         st.rerun()
-    st.caption("This replaces the section. You can restore the previous version.")
+    if right.button("Discard this draft", key=f"discard_{number}"):
+        manuscripts.save_draft(path, number, name, None)
+        st.rerun()
+    st.caption("Using it replaces the section. You can restore the previous version.")
+
+
+def _draft_all(path, number, details, provider, facts) -> None:
+    """Draft every section that has neither text nor a draft, all at the same time."""
+    empty = [s for s in manuscript.SECTIONS
+             if not details["sections"].get(s) and s not in details["drafts"]]
+    if waiting := [s for s in manuscript.SECTIONS if s in details["drafts"]]:
+        st.info(f"Drafts that wait for your decision: {', '.join(waiting)}.")
+    if len(empty) < 2:
+        return
+
+    def job(section: str) -> None:
+        draft = load_agent("writing_agent").draft(
+            provider, section, facts, details["notes"].get(section, ""))
+        manuscripts.save_draft(path, number, section, draft)
+
+    if st.button(f"Draft all {len(empty)} empty sections ({len(empty)} AI requests)",
+                 key=f"draft_all_{number}", disabled=not facts["results"]):
+        with st.status("Writing. This can take a few minutes; stay on this page.") as status:
+            errors = {}
+            for section, _, error in workflow_manager.parallel(
+                    {section: partial(job, section) for section in empty}):
+                status.write(f"{section}: {error or 'ready'}")
+                errors |= {section: error} if error else {}
+            status.update(label="Finished", state="error" if errors else "complete")
+        if errors:
+            st.session_state[f"draft_errors_{number}"] = errors
+        st.rerun()
+    for section, error in st.session_state.pop(f"draft_errors_{number}", {}).items():
+        st.error(f"{section}: {error}")
 
 
 # Equations and references ----------------------------------------------------------------
