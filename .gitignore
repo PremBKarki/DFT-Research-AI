@@ -1,0 +1,30 @@
+# Secrets
+.env
+.streamlit/secrets.toml
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Research data, results and logs stay on this computer
+data/**
+!data/**/
+!data/**/.gitkeep
+outputs/**
+!outputs/**/
+!outputs/**/.gitkeep
+logs/
+
+# VASP: POTCAR files are licensed and must never be published
+POTCAR*
+WAVECAR*
+CHGCAR*
+CHG
+vasprun*.xml
+OUTCAR*
+
+# Editors / OS
+.vscode/
+Thumbs.db

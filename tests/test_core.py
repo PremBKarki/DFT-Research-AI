@@ -1,0 +1,42 @@
+"""Checks of the database, agent catalogue and reference lists."""
+
+import pytest
+
+from core.agent_manager import AGENTS, PHASES
+from core.config import CURRENT_PHASE, ROOT
+from core.resources import WEBSITES
+from core.software_registry import CODE_NAMES, DFT_CODES
+from database import db
+from ui.sidebar import PAGES
+
+
+def test_database_rejects_bad_input(database):
+    db.add_project(database, "Sc4N3")
+    for name, status in [("  ", "Active"), ("sc4n3", "Active"), ("New", "Wrong")]:
+        with pytest.raises(ValueError):
+            db.add_project(database, name, status=status)
+    with pytest.raises(ValueError):
+        db.set_status(database, 999, "Active")
+    assert len(db.list_projects(database)) == 1
+
+
+def test_page_titles_and_agents_are_consistent():
+    titles = {page.title for page in PAGES}
+    assert len(titles) == len(PAGES) == 28
+    assert len({agent.module for agent in AGENTS}) == len(AGENTS) == 27
+    for agent in AGENTS:
+        assert set(agent.pages) <= titles
+        assert 1 <= agent.phase <= len(PHASES)
+
+
+def test_agents_marked_ready_have_a_module():
+    for agent in AGENTS:
+        if agent.phase <= CURRENT_PHASE:
+            assert (ROOT / "agents" / f"{agent.module}.py").exists()
+
+
+def test_reference_lists_are_well_formed():
+    assert len(set(CODE_NAMES)) == len(CODE_NAMES)
+    urls = [code[3] for code in DFT_CODES]
+    urls += [site[1] for sites in WEBSITES.values() for site in sites]
+    assert all(url.startswith(("https://", "http://")) for url in urls)
