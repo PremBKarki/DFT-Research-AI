@@ -36,6 +36,8 @@ Your browser opens <http://localhost:8501>. Press `Ctrl+C` in the terminal to st
 
 ## Online demo
 
+**Try it: <https://dft-research-ai.vercel.app>**
+
 `demo/streamlit_app.py` is a separate version for Streamlit Community Cloud, open to everyone. It
 contains only public example files and never uses AI. How to publish it: [docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md).
 

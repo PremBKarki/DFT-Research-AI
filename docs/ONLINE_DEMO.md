@@ -1,5 +1,7 @@
 # Online demo
 
+**Address to share: <https://dft-research-ai.vercel.app>**
+
 The demo shows the app to other people through a web address, free of charge. Your own work stays on
 your computer: the demo cannot read your `data` folder or your `.env` file.
 
@@ -29,6 +31,17 @@ Everyone who knows the address can open the demo. To limit it, open the app's se
 **Sharing**, and allow only specific people.
 
 After each push to `main`, the demo updates itself.
+
+## The Vercel address
+
+The app runs on Streamlit at <https://dft-research-ai.streamlit.app>. The Vercel address is one small
+page, `demo/vercel/index.html`, that shows the Streamlit app inside it. So:
+
+- Updates of the app appear at both addresses. Do not delete the app on Streamlit.
+- If the app sleeps or a browser blocks the inner page, visitors use the link **Open the app directly**.
+- A push to GitHub does **not** update the Vercel page itself. This is needed only if the Streamlit
+  address changes: correct both addresses in `index.html`, then publish the folder `demo/vercel` again in
+  the Vercel project `dft-research-ai`.
 
 ## What visitors can do
 
@@ -64,5 +77,6 @@ The examples are test files of pymatgen and phonopy, **not research results**. S
 | The app stopped or is very slow | Open **Manage app** and choose **Reboot** |
 | Any other error | Read the log under **Manage app** |
 
-To take the demo offline, delete the app at <https://share.streamlit.io>. This does not affect the
+To take the demo offline, delete the app at <https://share.streamlit.io> and the project
+`dft-research-ai` at <https://vercel.com>. This does not affect the
 repository or your own data.
