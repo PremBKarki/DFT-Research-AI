@@ -213,8 +213,13 @@ def finish(module: str, key: str, facts: dict, example: str) -> None:
     ask_agent(module, facts, example, key)
 
 
-def ask_agent(module: str, facts: dict, example: str, name: str | None = None) -> None:
-    """Let the user ask an agent about computed facts. Nothing is sent before that."""
+def ask_agent(
+    module: str, facts: dict, example: str, name: str | None = None, task: str = "respond"
+) -> None:
+    """Let the user ask an agent about computed facts. Nothing is sent before that.
+
+    `task` is the function of the agent that answers.
+    """
     st.subheader("Ask the AI")
     try:
         provider = get_provider(get_settings())
@@ -233,7 +238,8 @@ def ask_agent(module: str, facts: dict, example: str, name: str | None = None) -
         st.session_state.pop(key, None)
         try:
             with st.spinner("Thinking..."):
-                answer = load_agent(module).respond(provider, data, question.strip())
+                respond = getattr(load_agent(module), task)
+                answer = respond(provider, data, question.strip())
         except LLMError as error:
             st.error(str(error))
         else:

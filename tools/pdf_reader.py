@@ -1,4 +1,4 @@
-"""Read text from PDF papers and check quotations against it."""
+"""Read text from PDF papers and books, and check quotations against it."""
 
 import re
 import unicodedata
@@ -7,24 +7,28 @@ import pymupdf
 
 MAX_BYTES = 50 * 1024 * 1024
 MAX_PAGES = 100
+MAX_BOOK_BYTES = 200 * 1024 * 1024  # also the upload limit of Streamlit
+MAX_BOOK_PAGES = 3000
 
 
 class PdfError(Exception):
     """A problem with a PDF, in words that can be shown to the user."""
 
 
-def read_pages(content: bytes) -> list[str]:
+def read_pages(
+    content: bytes, max_pages: int = MAX_PAGES, max_bytes: int = MAX_BYTES
+) -> list[str]:
     """Return the text of each page. The file is only read, never executed."""
     if not content.startswith(b"%PDF-"):
         raise PdfError("This file is not a PDF.")
-    if len(content) > MAX_BYTES:
-        raise PdfError(f"The PDF is larger than {MAX_BYTES // 1024**2} MB.")
+    if len(content) > max_bytes:
+        raise PdfError(f"The PDF is larger than {max_bytes // 1024**2} MB.")
     try:
         with pymupdf.open(stream=content, filetype="pdf") as document:
             if document.needs_pass:
                 raise PdfError("The PDF is protected by a password.")
-            if len(document) > MAX_PAGES:
-                raise PdfError(f"The PDF has more than {MAX_PAGES} pages.")
+            if len(document) > max_pages:
+                raise PdfError(f"The PDF has more than {max_pages} pages.")
             pages = [page.get_text() for page in document]
     except (RuntimeError, ValueError) as error:
         raise PdfError("The PDF is damaged and could not be read.") from error

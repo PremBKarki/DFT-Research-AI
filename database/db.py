@@ -89,6 +89,21 @@ CREATE TABLE IF NOT EXISTS manuscripts (
 )
 """,
     """
+CREATE TABLE IF NOT EXISTS books (
+    id INTEGER PRIMARY KEY,
+    file TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    pages INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+)
+""",
+    """
+CREATE VIRTUAL TABLE IF NOT EXISTS book_pages USING fts5(
+    text, book UNINDEXED, page UNINDEXED, tokenize = 'porter unicode61'
+)
+""",
+    """
 CREATE TABLE IF NOT EXISTS workflow_runs (
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL,

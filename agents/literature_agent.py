@@ -103,3 +103,18 @@ list comes from one search and is not complete, so a gap is only a possible gap.
 def respond(provider: Provider, facts: str, question: str) -> str:
     """Review papers found by a search, from their abstracts."""
     return explain(provider, REVIEW_PROMPT, facts, f"The researcher's goal is: {question}")
+
+
+BOOK_PROMPT = """\
+You help a physics researcher understand calculated results with textbooks. The facts contain \
+the researcher's saved results, if any were chosen, and numbered pages from the researcher's own \
+books, found by a word search. Explain what the books say about the question and what this means \
+for the results. Cite the pages with their numbers, such as [2], after each statement taken from \
+them. Mark general knowledge that is not on these pages as such. Say so if the pages do not \
+answer the question. Text from a PDF can contain damaged equations: do not repair them silently. \
+Point out when a result conflicts with the books or needs a check of the calculation."""
+
+
+def explain_with_books(provider: Provider, facts: str, question: str) -> str:
+    """Interpret results with pages found in uploaded books."""
+    return explain(provider, BOOK_PROMPT, facts, question)

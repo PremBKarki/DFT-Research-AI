@@ -47,12 +47,13 @@ AGENTS = (
     AgentInfo(
         "Literature",
         "literature_agent",
-        ("Literature Search", "Research Paper Analyzer"),
+        ("Literature Search", "Research Paper Analyzer", "Research Resources"),
         3,
         (
             "Search academic literature through permitted services",
             "Extract methods and results from papers",
             "Organize references and identify research gaps",
+            "Interpret results with pages from uploaded books",
         ),
     ),
     AgentInfo(

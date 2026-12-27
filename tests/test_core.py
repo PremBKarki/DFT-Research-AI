@@ -7,7 +7,7 @@ import pytest
 
 from core.agent_manager import AGENTS, PHASES
 from core.config import CURRENT_PHASE, ROOT, setup_logging
-from core.resources import WEBSITES
+from core.resources import BOOKS, WEBSITES, google_books
 from core.software_registry import CODE_NAMES, DFT_CODES
 from database import db
 from ui.sidebar import PAGES
@@ -42,6 +42,7 @@ def test_reference_lists_are_well_formed():
     assert len(set(CODE_NAMES)) == len(CODE_NAMES)
     urls = [code[3] for code in DFT_CODES]
     urls += [site[1] for sites in WEBSITES.values() for site in sites]
+    urls += [book[3] or google_books(book[0]) for books in BOOKS.values() for book in books]
     assert all(url.startswith(("https://", "http://")) for url in urls)
 
 

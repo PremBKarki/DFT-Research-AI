@@ -124,7 +124,12 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   plain article, not a journal template.
 - **Research Project Manager:** create projects, choose a DFT code and change the status.
   Projects can be archived but not deleted.
-- **Research Resources:** links to VASP, VESTA, paper search and materials databases.
+- **Research Resources:** books on DFT, electronic structure, quantum physics, general physics and
+  mathematics (free ones are marked, the others open a Google Books search), and links to VASP,
+  VESTA, paper search and materials databases. Under **My book PDFs**, upload your own books and
+  find the pages that help to understand a result you added to Material Comparison. The search
+  works without AI; Claude can then explain the result and cite the pages. Limits: it finds words,
+  not meanings; scanned books are not read, and equations not reliably.
 - **DFT Software Center:** 20 DFT packages with documentation, access terms, properties,
   installation, file formats and what is installed. Check outputs and prepare templates of ABINIT,
   GPAW, CP2K and WIEN2k. Limits: these results cannot be used on the property and energy pages,
@@ -149,7 +154,8 @@ Never share it or commit it.
 conversation. The default model, Claude Opus 5.6, requires 30-day data retention. The
 paper analyzer sends the full text of the paper, so check that you may share unpublished
 manuscripts. Scientific Writing sends the selected results, papers' titles and extracted
-content, and your notes; you can view the data first. Projects are not sent.
+content, and your notes; you can view the data first. Projects are not sent. Uploaded books stay on
+your computer; if you press Ask below a book search, the pages found and chosen results are sent.
 The VASP, structure and similar pages send nothing until you press Ask; you can view the data
 first. Below each answer, the app lists numbers that are not in the data that were sent. A workflow
 sends the shown data to several agents, and their reports to the Research Agent. POTCAR contents are never read beyond the potential's name, functional and cutoff. Search words go to the literature and materials services. Do not enter confidential data you may not share.
@@ -181,8 +187,8 @@ its own database.
 | `core/workflow_manager.py`, `core/workflows.py` | Agents working together, and what each receives |
 | `agents/` | Working agents |
 | `tools/` | Search, file reading, checks and calculations, without AI |
-| `core/resources.py`, `core/software_registry.py` | Websites and DFT packages |
-| `database/` | SQLite storage of projects, conversations, papers, saved results and workflow results |
+| `core/resources.py`, `core/software_registry.py` | Books, websites and DFT packages |
+| `database/` | SQLite storage of projects, conversations, papers, books, saved results and workflow results |
 | `data/`, `outputs/` | Your papers, calculations and results (ignored by Git) |
 | `tests/` | Automated tests |
 
