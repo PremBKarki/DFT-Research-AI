@@ -3,8 +3,8 @@
 A research assistant for computational materials science, focused on Density
 Functional Theory (DFT), MXenes and VASP calculations.
 
-**Status: Phase 1 of 9.** The dashboard, project manager, resource links and DFT software
-list work. The 27 planned agents are described in the app but not implemented yet.
+**Status: Phase 2 of 9.** The dashboard, project manager, resource links, DFT software list
+and AI Research Assistant work. The other 26 agents are planned, not implemented yet.
 
 ## Install (Windows 10/11)
 
@@ -33,21 +33,34 @@ Your browser opens <http://localhost:8501>. Press `Ctrl+C` in the terminal to st
 ## Use
 
 - **Dashboard:** recent projects and development progress.
+- **AI Research Assistant:** ask about DFT theory, methods and planning. Conversations are
+  saved in the local database. The assistant cannot yet read files, search papers or run
+  calculations, and its answers must be checked before use.
 - **Research Project Manager:** create projects, choose a DFT code and change the status.
   Projects can be archived but not deleted.
 - **Research Resources:** links to VASP, VESTA, paper search and materials databases.
 - **DFT Software Center:** reference list of DFT packages, methods and access terms.
-- **Settings:** see whether an API key is set and where your data is stored.
+- **Settings:** set up and test the Claude connection, and see where your data is stored.
 - **Other pages:** state what is planned and in which phase.
 - **Light/dark theme:** use the menu at the top right, under Settings.
 
-## API key (needed from Phase 2)
+## API key (for the AI Research Assistant)
+
+Create a key in the [Claude Console](https://platform.claude.com/). API use is billed there
+per token, separately from a Claude subscription. Then run:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Open `.env` and add your key. Git ignores this file. Never share it or commit it.
+Open `.env`, add your key and use **Settings > Test connection**. Git ignores this file.
+Never share it or commit it.
+
+**Privacy:** each question is sent to Anthropic together with the earlier messages of that
+conversation. The default model, Claude Opus 5.6, requires 30-day data retention. Projects
+and files are not sent. Do not enter confidential data you may not share.
+
+To use another Claude model, set `CLAUDE_MODEL` in `.env`.
 
 ## Test
 
@@ -64,19 +77,22 @@ Open `.env` and add your key. Git ignores this file. Never share it or commit it
 | `ui/dashboard.py`, `ui/pages/` | Working pages |
 | `ui/components.py` | Parts shared by several pages |
 | `core/config.py` | Settings and logging |
-| `core/agent_manager.py` | Phases and the agent catalogue |
+| `core/agent_manager.py` | Phases, the agent catalogue and loading of agents |
+| `core/llm.py` | Connection to AI providers (Claude for now) |
+| `agents/` | Working agents |
 | `core/resources.py`, `core/software_registry.py` | Websites and DFT packages |
-| `database/db.py` | SQLite project storage |
+| `database/` | SQLite storage of projects and conversations |
 | `data/`, `outputs/` | Your papers, calculations and results (ignored by Git) |
 | `tests/` | Automated tests |
 
-`agents/` and `tools/` are added in the phases that implement them, so the project never
-contains empty modules that look functional.
+Agents and `tools/` are added in the phases that implement them, so the project never
+contains empty modules that look functional. Tests use a simulated Claude server and cost
+nothing.
 
 ## Roadmap
 
 1. Project foundation (**done**)
-2. AI integration: Claude API, provider interface, Research Assistant
+2. AI integration: Claude API, provider interface, Research Assistant (**done**)
 3. Literature and databases: PDF reader, paper search, Materials Project, JARVIS
 4. Structure and DFT software: VASP, Quantum ESPRESSO, VESTA, structure analysis
 5. Physical properties: electronic, magnetic, mechanical, dynamical, optical, transport

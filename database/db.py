@@ -1,4 +1,4 @@
-"""Research projects stored in a local SQLite file.
+"""The local SQLite file, and the research projects stored in it.
 
 There is deliberately no delete function: projects are archived instead.
 """
@@ -10,7 +10,8 @@ from pathlib import Path
 
 STATUSES = ("Planned", "Active", "Completed", "Archived")
 
-_SCHEMA = """
+_SCHEMA = (
+    """
 CREATE TABLE IF NOT EXISTS projects (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -20,18 +21,40 @@ CREATE TABLE IF NOT EXISTS projects (
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 )
-"""
+""",
+    """
+CREATE TABLE IF NOT EXISTS conversations (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+)
+""",
+    """
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations (id),
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    model TEXT,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    truncated INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+)
+""",
+)
 
 
 @contextmanager
-def _connect(path: Path) -> Iterator[sqlite3.Connection]:
+def connect(path: Path) -> Iterator[sqlite3.Connection]:
     """Open the database, commit on success, roll back on error, always close."""
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
     try:
         with connection:
-            connection.execute(_SCHEMA)
+            for statement in _SCHEMA:
+                connection.execute(statement)
             yield connection
     finally:
         connection.close()
@@ -56,7 +79,7 @@ def add_project(
         raise ValueError("Please enter a project name.")
     _check_status(status)
     try:
-        with _connect(path) as db:
+        with connect(path) as db:
             cursor = db.execute(
                 "INSERT INTO projects (name, material, status, notes, code)"
                 " VALUES (?, ?, ?, ?, ?)",
@@ -69,14 +92,14 @@ def add_project(
 
 def list_projects(path: Path) -> list[dict]:
     """Return all projects, newest first."""
-    with _connect(path) as db:
+    with connect(path) as db:
         return [dict(r) for r in db.execute("SELECT * FROM projects ORDER BY id DESC")]
 
 
 def set_status(path: Path, project_id: int, status: str) -> None:
     """Change the status of one project."""
     _check_status(status)
-    with _connect(path) as db:
+    with connect(path) as db:
         cursor = db.execute(
             "UPDATE projects SET status = ? WHERE id = ?", (status, project_id)
         )

@@ -2,16 +2,19 @@
 
 import logging
 import os
+import threading
 from dataclasses import dataclass, field
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 APP_NAME = "DFT Research AI"
 TAGLINE = "Intelligent Computational Materials Science Research Assistant"
-CURRENT_PHASE = 1
+CURRENT_PHASE = 2
+DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 ROOT = Path(__file__).resolve().parent.parent
+_logging_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -20,6 +23,8 @@ class Settings:
     log_level: str
     # repr=False keeps the key out of logs and error messages.
     anthropic_api_key: str = field(default="", repr=False)
+    claude_model: str = DEFAULT_CLAUDE_MODEL
+    llm_provider: str = "claude"
 
     @property
     def has_api_key(self) -> bool:
@@ -27,32 +32,42 @@ class Settings:
 
 
 def get_settings() -> Settings:
-    """Read settings from .env (real environment variables take priority)."""
-    load_dotenv(ROOT / ".env")
-    level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
+    """Read settings from .env (real environment variables take priority).
+
+    The file is read on every call, so changes apply without restarting the app.
+    """
+    values = {**dotenv_values(ROOT / ".env"), **os.environ}
+
+    def read(name: str, default: str = "") -> str:
+        return (values.get(name) or "").strip() or default
+
+    level = read("LOG_LEVEL", "INFO").upper()
     if level not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
         level = "INFO"
     return Settings(
         database_path=Path(
-            os.getenv("DFT_DATABASE_PATH") or ROOT / "data" / "dft_research.db"
+            read("DFT_DATABASE_PATH") or ROOT / "data" / "dft_research.db"
         ),
         log_level=level,
-        anthropic_api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
+        anthropic_api_key=read("ANTHROPIC_API_KEY"),
+        claude_model=read("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL),
+        llm_provider=read("LLM_PROVIDER", "claude").lower(),
     )
 
 
 def setup_logging(level: str) -> None:
     """Log to logs/app.log. Safe to call on every Streamlit rerun."""
-    logger = logging.getLogger("dft")
-    logger.setLevel(level)
-    if logger.handlers:
-        return
-    log_dir = ROOT / "logs"
-    log_dir.mkdir(exist_ok=True)
-    handler = RotatingFileHandler(
-        log_dir / "app.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8"
-    )
-    handler.setFormatter(
-        logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    )
-    logger.addHandler(handler)
+    with _logging_lock:  # several browser tabs can start at the same moment
+        logger = logging.getLogger("dft")
+        logger.setLevel(level)
+        if logger.handlers:
+            return
+        log_dir = ROOT / "logs"
+        log_dir.mkdir(exist_ok=True)
+        handler = RotatingFileHandler(
+            log_dir / "app.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8"
+        )
+        handler.setFormatter(
+            logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+        )
+        logger.addHandler(handler)

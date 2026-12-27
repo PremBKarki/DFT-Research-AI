@@ -1,10 +1,14 @@
-"""Development phases and the catalogue of planned agents.
+"""Development phases, the catalogue of agents, and loading of working agents.
 
 An agent's module (agents/<module>.py) is created in the phase that implements it,
 so there are never empty modules that look functional.
 """
 
 from dataclasses import dataclass
+from importlib import import_module
+from types import ModuleType
+
+from core.config import CURRENT_PHASE
 
 PHASES = (
     "Project foundation",
@@ -301,6 +305,14 @@ AGENTS = (
         ),
     ),
 )
+
+
+def load_agent(module: str) -> ModuleType:
+    """Return a working agent, whose respond(provider, messages) gives an answer."""
+    agent = next((agent for agent in AGENTS if agent.module == module), None)
+    if agent is None or agent.phase > CURRENT_PHASE:
+        raise ValueError(f"Agent not available: {module}")
+    return import_module(f"agents.{module}")
 
 
 def agents_for_page(page: str) -> list[AgentInfo]:

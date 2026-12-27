@@ -66,5 +66,5 @@ def test_api_key_is_never_displayed(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "secret-value")
     assert "secret-value" not in repr(get_settings())
     app = _open("Settings")
-    assert app.success
+    assert _find(app.button, "Test connection")
     assert "secret-value" not in str(app)

@@ -1,9 +1,12 @@
 """Checks of the database, agent catalogue and reference lists."""
 
+import logging
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from core.agent_manager import AGENTS, PHASES
-from core.config import CURRENT_PHASE, ROOT
+from core.config import CURRENT_PHASE, ROOT, setup_logging
 from core.resources import WEBSITES
 from core.software_registry import CODE_NAMES, DFT_CODES
 from database import db
@@ -40,3 +43,9 @@ def test_reference_lists_are_well_formed():
     urls = [code[3] for code in DFT_CODES]
     urls += [site[1] for sites in WEBSITES.values() for site in sites]
     assert all(url.startswith(("https://", "http://")) for url in urls)
+
+
+def test_logging_is_set_up_once_for_many_tabs():
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(setup_logging, ["INFO"] * 32))
+    assert len(logging.getLogger("dft").handlers) == 1

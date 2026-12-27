@@ -4,7 +4,8 @@ import platform
 
 import streamlit as st
 
-from core.config import ROOT, get_settings
+from core.config import ROOT, Settings, get_settings
+from core.llm import LLMError, get_provider
 
 
 def render() -> None:
@@ -12,11 +13,20 @@ def render() -> None:
     st.title("Settings")
 
     st.header("Claude API")
+    st.write(f"Model: `{settings.claude_model}`")
     if settings.has_api_key:
-        st.success("An API key is set. It has not been tested; that comes in Phase 2.")
+        st.write("An API key is set.")
+        if st.button("Test connection"):
+            _test_connection(settings)
+        st.caption("The test uses no tokens. Keys are never shown or entered here.")
     else:
-        st.info("No API key set. Phase 1 works without one.")
-    st.write("Keys are read from the `.env` file only, never shown or entered here.")
+        st.info("No API key set. The AI Research Assistant needs one.")
+        st.markdown(
+            "1. Create a key in the [Claude Console](https://platform.claude.com/). "
+            "API use is billed there, separately from a Claude subscription.\n"
+            "2. In the project folder, copy `.env.example` to a new file named `.env`.\n"
+            "3. Put the key after `ANTHROPIC_API_KEY=`, save, and reload this page."
+        )
 
     st.header("Appearance")
     st.write("Choose light or dark from the menu at the top right, under Settings.")
@@ -28,3 +38,13 @@ def render() -> None:
         f"- Project folder: `{ROOT}`\n"
         f"- Database: `{settings.database_path}`"
     )
+
+
+def _test_connection(settings: Settings) -> None:
+    try:
+        with st.spinner("Connecting..."):
+            name = get_provider(settings).check()
+    except LLMError as error:
+        st.error(str(error))
+    else:
+        st.success(f"Connected. {name} is available.")
