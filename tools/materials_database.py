@@ -8,7 +8,7 @@ import math
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import reduce
 
 from tools.web import ServiceError, fetch_json
@@ -40,6 +40,8 @@ class Material:
     formation_energy: float | None  # eV/atom
     hull_distance: float | None  # eV/atom
     band_gap: float | None  # eV
+    # lattice vectors, element of each atom, positions (angstrom); None if incomplete
+    cell: tuple | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -116,7 +118,17 @@ def _lattice(attributes: dict) -> dict:
     return {
         **dict(zip("abc", lengths, strict=True)),
         "atoms": attributes.get("nsites"),
+        "cell": _cell(attributes),
     }
+
+
+def _cell(attributes: dict) -> tuple | None:
+    parts = [attributes.get(name) for name in
+             ("lattice_vectors", "species_at_sites", "cartesian_site_positions")]
+    if not all(parts) or None in parts[0] or len(parts[1]) != len(parts[2]):
+        return None
+    # Names such as "Sc1" for special species cannot be used as elements.
+    return tuple(parts) if set(parts[1]) <= _ELEMENTS else None
 
 
 def _materials_project(entry: str, attributes: dict) -> list[Material]:

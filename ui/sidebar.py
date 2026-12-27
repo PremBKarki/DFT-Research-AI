@@ -9,6 +9,7 @@ from ui.pages import (
     assistant,
     charge,
     cohesive,
+    comparison,
     convergence,
     dynamical,
     electronic,
@@ -85,7 +86,7 @@ SECTIONS: dict[str, list[Page]] = {
         Page("Thermodynamic Properties", "device_thermostat", thermodynamics.render),
     ],
     "Results": [
-        _planned("Material Comparison", "compare_arrows", 7, "Compare materials and the source of each result."),
+        Page("Material Comparison", "compare_arrows", comparison.render),
         _planned("Scientific Writing", "edit_note", 8, "Drafts, LaTeX tables and equations, and references."),
     ],
     "Manage": [

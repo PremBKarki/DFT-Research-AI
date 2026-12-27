@@ -6,8 +6,10 @@ import numpy as np
 import streamlit as st
 
 from tools import formation_energy as formation
+from tools.calculation_summary import method_name
 from tools.energies import compare_settings, facts
-from ui.components import finish, show_findings, show_method, storage_errors
+from tools.material_comparison import USER, make
+from ui.components import add_to_comparison, finish, show_findings, show_method, storage_errors
 from ui.energy_inputs import elements_of, pick_elements, pick_runs
 from ui.plots import Line, Plot, show
 
@@ -59,6 +61,13 @@ def render() -> None:
         "above competing phases is the distance to the lowest mixture (convex hull) of the "
         "elements and selected compounds. Zero-point and temperature effects are left out."
     )
+    # Energies from runs with different settings must not be passed on.
+    if not any(finding.level == "problem" for finding in compare_settings([*compounds, *runs])):
+        add_to_comparison("formation", [
+            make(c.formula, "Formation energy", r["per_atom"], USER, reference=c.name,
+                 method=method_name(c) if c.settings else "typed energies")
+            for c, r in zip(compounds, results, strict=True)
+        ])
     finish(
         "formation_energy_agent", "formation",
         {

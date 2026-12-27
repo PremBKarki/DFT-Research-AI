@@ -66,6 +66,14 @@ def test_read_total(tmp_path):
     assert (run.area, run.grid, run.kpoints, run.spin) == (9.0, (9, 9, 1), 10, True)
 
 
+def test_spellings_of_no_meta_gga_are_equal(tmp_path):
+    first, other = outcar(tmp_path / "a", {"Sc": 1}, -5), tmp_path / "b"
+    outcar(other, {"Sc": 1}, -5)
+    text_ = (other / "OUTCAR").read_text().replace("   LEXCH", "   METAGGA = None\n   LEXCH")
+    (other / "OUTCAR").write_text(text_)
+    assert not text(compare_settings([first, read_total(other)]), "problem")
+
+
 def test_different_settings_are_reported(tmp_path):
     first = outcar(tmp_path / "a", {"Sc": 1, "N": 1}, -10)
     same = outcar(tmp_path / "b", {"Sc": 2}, -10)

@@ -64,6 +64,22 @@ CREATE TABLE IF NOT EXISTS analyses (
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 )
 """,
+    """
+CREATE TABLE IF NOT EXISTS results (
+    id INTEGER PRIMARY KEY,
+    material TEXT NOT NULL,
+    property TEXT NOT NULL,
+    value REAL,
+    shown TEXT NOT NULL,
+    source TEXT NOT NULL,
+    method TEXT NOT NULL,
+    reference TEXT NOT NULL,
+    form TEXT NOT NULL,
+    note TEXT NOT NULL,
+    hidden INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+)
+""",
 )
 
 

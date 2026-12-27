@@ -12,6 +12,7 @@ import streamlit as st
 LIGHT = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 DARK = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263")
 DASHES = {"solid": "-", "dash": "--", "dot": ":"}
+SYMBOLS = (("circle", "o"), ("square", "s"), ("diamond", "D"), ("triangle-up", "^"))
 
 
 @dataclass
@@ -23,6 +24,7 @@ class Line:
     dash: str = "solid"
     marks: str = "lines"  # "lines", "markers" or "lines+markers"
     labels: list[str] | None = None  # shown when pointing at a marker
+    symbol: int = 0
 
 
 @dataclass
@@ -33,6 +35,7 @@ class Plot:
     x_range: tuple[float, float] | None = None
     y_range: tuple[float, float] | None = None
     ticks: list[tuple[float, str]] = field(default_factory=list)  # named places on x
+    names: list[str] | None = None  # x counts these, e.g. materials, instead of a quantity
     zero_x: bool = False  # mark x = 0
     zero_y: bool = False
 
@@ -61,8 +64,9 @@ def interactive(plot: Plot):
         figure.add_scatter(
             x=line.x, y=line.y, name=line.name, mode=line.marks, text=line.labels,
             line={"color": colors[line.color % len(colors)], "width": 2, "dash": line.dash},
-            marker={"size": 9},
-            hovertemplate=("%{text}<br>" if line.labels else "") + "%{x:.4g}, %{y:.4g}",
+            marker={"size": 9, "symbol": SYMBOLS[line.symbol][0]},
+            hovertemplate=("%{text}<br>" if line.labels else "")
+            + ("%{y:.4g}" if plot.names else "%{x:.4g}, %{y:.4g}"),
         )
     for place, _ in plot.ticks:
         figure.add_vline(x=place, line_width=1, line_color=guide, opacity=0.5)
@@ -84,6 +88,9 @@ def interactive(plot: Plot):
             ticktext=[name for _, name in plot.ticks],
             showgrid=False,
         )
+    if plot.names:
+        figure.update_xaxes(tickvals=list(range(len(plot.names))), ticktext=plot.names,
+                            range=(-0.5, len(plot.names) - 0.5))
     return figure
 
 
@@ -102,7 +109,7 @@ def export(plot: Plot, kind: str) -> bytes:
         axes.plot(
             line.x, line.y, label=line.name, linewidth=1.3,
             linestyle=DASHES[line.dash] if "lines" in line.marks else "none",
-            marker="o" if "markers" in line.marks else None, markersize=5,
+            marker=SYMBOLS[line.symbol][1] if "markers" in line.marks else None, markersize=5,
             color=LIGHT[line.color % len(LIGHT)],
         )
     for place, _ in plot.ticks:
@@ -118,6 +125,9 @@ def export(plot: Plot, kind: str) -> bytes:
             [place for place, _ in plot.ticks], [name for _, name in plot.ticks]
         )
         axes.set_xlim(plot.ticks[0][0], plot.ticks[-1][0])
+    if plot.names:
+        axes.set_xticks(range(len(plot.names)), plot.names)
+        axes.set_xlim(-0.5, len(plot.names) - 0.5)
     if plot.x_range:
         axes.set_xlim(plot.x_range)
     if plot.y_range:
@@ -136,7 +146,8 @@ def to_csv(plot: Plot) -> bytes:
     for line in plot.lines:
         for x, y in zip(line.x, line.y, strict=True):
             missing = np.isnan(x) or np.isnan(y)
-            writer.writerow([line.name, "", ""] if missing else [line.name, float(x), float(y)])
+            place = plot.names[int(x)] if plot.names else float(x)
+            writer.writerow([line.name, "", ""] if missing else [line.name, place, float(y)])
     return target.getvalue().encode("utf-8-sig")  # so that Excel shows symbols correctly
 
 

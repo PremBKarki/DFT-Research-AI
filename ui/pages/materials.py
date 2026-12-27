@@ -1,6 +1,5 @@
 """Search materials databases by formula."""
 
-from dataclasses import asdict
 from datetime import date
 
 import streamlit as st
@@ -34,7 +33,10 @@ def render() -> None:
         return
     energy = st.column_config.NumberColumn
     st.dataframe(
-        [asdict(material) for material in result.materials],
+        [
+            {key: value for key, value in vars(material).items() if key != "cell"}
+            for material in result.materials
+        ],
         hide_index=True,
         column_order=[
             "source", "url", "kind", "method", "space_group", "formation_energy",

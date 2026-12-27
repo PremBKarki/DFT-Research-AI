@@ -184,6 +184,19 @@ def show_method(text: str) -> None:
         st.markdown(text)
 
 
+def add_to_comparison(key: str, new: list) -> None:
+    """Offer to save results for the Material Comparison page."""
+    from database import results
+
+    if st.button("Add to Material Comparison", key=f"{key}_add", disabled=not new):
+        count = results.save(get_settings().database_path, new)
+        st.session_state["comparison_added"] = (key, count, len(new) - count)
+        st.rerun()  # so that the comparison shows the new results at once
+    if st.session_state.get("comparison_added", ("",))[0] == key:
+        _, count, known = st.session_state.pop("comparison_added")
+        st.success(f"{count} results added." + (f" {known} were already saved." if known else ""))
+
+
 def _plain(value):
     """Turn NumPy numbers into normal ones for JSON."""
     return value.item() if hasattr(value, "item") else str(value)

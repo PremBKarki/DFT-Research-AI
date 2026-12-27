@@ -3,10 +3,10 @@
 A research assistant for computational materials science, focused on Density
 Functional Theory (DFT), MXenes and VASP calculations.
 
-**Status: Phase 6 of 9.** The AI Research Assistant, literature search, paper analyzer,
+**Status: Phase 7 of 9.** The AI Research Assistant, literature search, paper analyzer,
 materials database search, VASP and Quantum ESPRESSO workspaces, structure analysis, VESTA
-export, the six property pages and the seven energy pages work. 21 of 27 agents are
-implemented; Scientific Writing, Material Comparison, ABINIT, GPAW, CP2K and WIEN2k follow.
+export, the six property pages, the seven energy pages and Material Comparison work. 22 of 27
+agents are implemented; Scientific Writing, ABINIT, GPAW, CP2K and WIEN2k follow.
 
 ## Install (Windows 10/11)
 
@@ -85,6 +85,14 @@ Your browser opens <http://localhost:8501>. Press `Ctrl+C` in the terminal to st
   Limits: slabs whose composition differs from the bulk need chemical potentials, which are not
   supported; Bader charges need the separate Bader program; thermodynamics is harmonic, at fixed
   volume. Quantum ESPRESSO energies can be typed after conversion to eV.
+- **Material Comparison:** collect results from your calculation folders, the three databases,
+  analyzed papers or typing, and compare them in tables and plots (CSV, LaTeX, PNG, PDF, SVG).
+  Every value is marked as calculated by you, database, published theory or experiment, with its
+  method and reference. Warnings appear when methods differ or bulk and layer values are mixed.
+  Lattice parameters are converted to the standard conventional cell first, and results with
+  different space groups are not subtracted from each other. Wrong entries can be
+  hidden but not deleted. Limits: phases of one formula share a column, so use the reference and
+  note to tell them apart; transport values and work functions must be typed.
 - **Research Project Manager:** create projects, choose a DFT code and change the status.
   Projects can be archived but not deleted.
 - **Research Resources:** links to VASP, VESTA, paper search and materials databases.
@@ -134,7 +142,7 @@ To use another Claude model, set `CLAUDE_MODEL` in `.env`.
 | `agents/` | Working agents |
 | `tools/` | Search, file reading, checks and calculations, without AI |
 | `core/resources.py`, `core/software_registry.py` | Websites and DFT packages |
-| `database/` | SQLite storage of projects and conversations |
+| `database/` | SQLite storage of projects, conversations, papers and saved results |
 | `data/`, `outputs/` | Your papers, calculations and results (ignored by Git) |
 | `tests/` | Automated tests |
 
@@ -152,7 +160,7 @@ nothing.
    (**done**)
 6. Energy: cohesive, formation, surface, work function, charge density, convergence,
    thermodynamics (**done**)
-7. Comparison of Sc-based MXenes and other materials
+7. Comparison of Sc-based MXenes and other materials (**done**)
 8. Scientific writing: LaTeX, BibTeX, reports
 9. Final integration, ABINIT, GPAW, CP2K and WIEN2k, multi-agent workflows, documentation
 

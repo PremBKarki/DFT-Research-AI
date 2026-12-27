@@ -5,8 +5,10 @@ from dataclasses import asdict
 import streamlit as st
 
 from tools import cohesive_energy as cohesive
+from tools.calculation_summary import method_name
 from tools.energies import compare_settings, facts
-from ui.components import finish, show_findings, show_method, storage_errors
+from tools.material_comparison import USER, make
+from ui.components import add_to_comparison, finish, show_findings, show_method, storage_errors
 from ui.energy_inputs import elements_of, pick_elements, pick_runs
 
 
@@ -46,6 +48,13 @@ def render() -> None:
     st.caption("A positive value means that the material is bound.")
     show_method("$$E_{coh} = \\frac{\\sum_i n_i E_i^{atom} - E_{total}}{N_{atoms}}$$\n\n"
                 "Energies are the VASP values for zero smearing, energy(sigma->0).")
+    # Energies from runs with different settings must not be passed on.
+    if not any(finding.level == "problem" for finding in compare_settings([*compounds, *runs])):
+        add_to_comparison("cohesive", [
+            make(c.formula, "Cohesive energy", r["per_atom"], USER, reference=c.name,
+                 method=method_name(c) if c.settings else "typed energies")
+            for c, r in zip(compounds, results, strict=True)
+        ])
     finish(
         "cohesive_energy_agent", "cohesive",
         {

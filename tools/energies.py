@@ -11,6 +11,7 @@ from tools.vasp_reader import read_outcar
 
 EV_TO_KJ_MOL = 96.48533212
 _VALUE = re.compile(r"^\s*(GGA|METAGGA|LHFCALC|AEXX|IVDW|LEXCH|LSORBIT|LVHAR)\s*=\s*(\S+)")
+_NO_META = ("F", "FALSE", "--", "NONE")  # VASP versions write "no meta-GGA" differently
 _NUMBERS = re.compile(r"[-+]?\d+\.\d+")
 
 
@@ -104,6 +105,7 @@ def read_total(folder: Path, name: str | None = None) -> Total:
         problems.append("electronic loop did not converge")
     if run.ionic_converged is False:
         problems.append("relaxation did not converge")
+    meta = found.get("METAGGA", "F")
     hybrid = found.get("LHFCALC", "F").strip(".").upper().startswith("T")
     return Total(
         name or folder.name,
@@ -112,7 +114,7 @@ def read_total(folder: Path, name: str | None = None) -> Total:
         {
             "ENCUT (eV)": run.parameters.get("ENCUT"),
             "functional": f"GGA {found.get('GGA', '?')}, LEXCH {found.get('LEXCH', '?')}",
-            "meta-GGA": found.get("METAGGA", "F"),
+            "meta-GGA": "F" if meta.strip(".").upper() in _NO_META else meta,
             "hybrid": found.get("AEXX", "yes") if hybrid else "no",
             "van der Waals (IVDW)": found.get("IVDW", "0"),
             "spin-orbit coupling": found.get("LSORBIT", "F"),
