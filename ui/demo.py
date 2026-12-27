@@ -37,20 +37,32 @@ def start() -> None:
                "AI answers are switched off.")
 
 
-def _password() -> str:
+def _password() -> tuple[str, str]:
+    """Return the password, or "" and what the owner must correct. Never shows any secret."""
     try:
-        return str(st.secrets.get("demo_password", ""))
-    except FileNotFoundError:  # no secrets at all
-        return ""
+        secrets = st.secrets.to_dict()
+    except FileNotFoundError:  # Streamlit also raises this when the text is not valid
+        return "", ("The app's secrets are empty or have a typing mistake. Check that the password has "
+                    "a straight quote (\") on both sides.")
+    if "demo_password" not in secrets:
+        if any(isinstance(value, dict) and "demo_password" in value for value in secrets.values()):
+            return "", ("demo_password is below a heading in square brackets. Remove that heading "
+                        "from the app's secrets.")
+        return "", ("The app's secrets have no entry with the exact name demo_password. Check the "
+                    "spelling, and that the change was saved.")
+    password = str(secrets["demo_password"])
+    if len(password) < MIN_PASSWORD:
+        return "", (f"demo_password was found, but it is too short. It needs at least {MIN_PASSWORD} "
+                    "characters between the quotes.")
+    return password, ""
 
 
 def _login() -> None:
     st.title(APP_NAME)
     st.write("This is a demo with public example files. Enter the password you were given.")
-    password = _password()
-    if len(password) < MIN_PASSWORD:
-        st.error(f"The demo is not set up yet. Its owner must add demo_password with at least "
-                 f"{MIN_PASSWORD} characters to the app's secrets.")
+    password, problem = _password()
+    if problem:
+        st.error(f"The demo is not set up yet. {problem}")
         return
     with st.form("demo_login"):
         typed = st.text_input("Password", type="password")

@@ -68,7 +68,7 @@ Create `.streamlit/secrets.toml` with the `demo_password` line (Git ignores this
 
 | Problem | What to do |
 | --- | --- |
-| "The demo is not set up yet" | Add `demo_password` under Secrets, at least 12 characters, in quotes |
+| "The demo is not set up yet" | The message says what to correct under **Manage app**, **Settings**, **Secrets**. Save, then wait a minute |
 | Installation fails | Check that Python 3.13 is selected. To change it, delete the app and deploy it again |
 | The app stopped or is very slow | Open **Manage app** and choose **Reboot** |
 | Any other error | Read the log under **Manage app** |

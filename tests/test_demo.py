@@ -22,22 +22,31 @@ def no_visitor():
     config.use_settings(None)
 
 
-def _open(password=PASSWORD, typed=None):
+def _open(typed):
     app = AppTest.from_file(str(ROOT / "demo" / "streamlit_app.py"), default_timeout=60)
-    if password is not None:
-        app.secrets["demo_password"] = password
+    app.secrets["demo_password"] = PASSWORD
     app.run()
-    if typed is not None:
-        app.text_input[0].set_value(typed)
-        app.button[0].click().run()
+    app.text_input[0].set_value(typed)
+    app.button[0].click().run()
     return app
 
 
-@pytest.mark.parametrize("password", [None, "", "short"])
-def test_demo_stays_closed_without_a_strong_password(password):
-    app = _open(password)
+@pytest.mark.parametrize(("secrets", "reason"), [
+    ({}, "secrets"),
+    ({"demo_password": ""}, "too short"),
+    ({"demo_password": "elevenchars"}, "too short"),
+    ({"Demo_password": PASSWORD}, "exact name"),
+    ({"secrets": {"demo_password": PASSWORD}}, "square brackets"),
+])
+def test_demo_stays_closed_and_says_why(secrets, reason):
+    app = AppTest.from_file(str(ROOT / "demo" / "streamlit_app.py"), default_timeout=60)
+    for name, value in secrets.items():
+        app.secrets[name] = value
+    app.run()
     assert not app.exception
-    assert "not set up yet" in app.error[0].value
+    message = app.error[0].value
+    assert "not set up yet" in message and reason in message
+    assert PASSWORD not in message and "elevenchars" not in message
     assert not app.text_input and not app.metric
 
 
