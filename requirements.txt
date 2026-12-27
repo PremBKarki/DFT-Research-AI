@@ -17,6 +17,9 @@ numpy>=2.5,<3
 plotly>=7.3,<8
 matplotlib>=3.11,<4
 
+# Phase 6: comparison with competing phases, values along bonds
+scipy>=1.18,<2
+
 # Testing
 pytest>=9.2,<10
 

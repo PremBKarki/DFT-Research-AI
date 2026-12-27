@@ -15,6 +15,7 @@ KINDS = (
     "Band structure",
     "Elastic constants",
     "Optical properties",
+    "Work function",
 )
 
 
@@ -77,8 +78,11 @@ def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: b
             "NEDOS  = 3001",
             "# NBANDS = 2 to 3 times the value in OUTCAR of the static run; test convergence",
         ]
+    if kind == "Work function":
+        lines.append("LVHAR  = .TRUE.     # writes the electrostatic potential to LOCPOT")
     if kind == "Static":
-        lines += ["LORBIT = 11", "LCHARG = .TRUE.     # CHGCAR for DOS and band structure"]
+        lines += ["LORBIT = 11", "LCHARG = .TRUE.     # CHGCAR for DOS and band structure",
+                  "# LAECHG = .TRUE.   # for Bader charges", "# LELF = .TRUE.     # for the ELF"]
     if spin:
         order = " ".join(site.specie.symbol for site in structure)
         lines.append("ISPIN  = 2")

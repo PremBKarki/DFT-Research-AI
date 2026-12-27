@@ -7,8 +7,12 @@ from ui import dashboard
 from ui.components import planned_page
 from ui.pages import (
     assistant,
+    charge,
+    cohesive,
+    convergence,
     dynamical,
     electronic,
+    formation,
     literature,
     magnetic,
     materials,
@@ -21,9 +25,12 @@ from ui.pages import (
     settings,
     software,
     structure,
+    surface,
+    thermodynamics,
     transport,
     vasp,
     vesta,
+    work_function,
 )
 
 
@@ -69,13 +76,13 @@ SECTIONS: dict[str, list[Page]] = {
         Page("Transport Properties", "bolt", transport.render),
     ],
     "Energy and stability": [
-        _planned("Cohesive Energy", "hub", 6, "Energy needed to separate a material into isolated atoms."),
-        _planned("Formation Energy", "science", 6, "Energy relative to the elemental reference phases."),
-        _planned("Surface Energy", "layers", 6, "Surface and cleavage energy from slab models."),
-        _planned("Work Function", "north_east", 6, "Vacuum potential relative to the Fermi energy."),
-        _planned("Charge Density", "blur_on", 6, "Charge density, Bader charges and electron localization."),
-        _planned("Convergence Analysis", "trending_flat", 6, "ENCUT, k-point, energy and force convergence."),
-        _planned("Thermodynamic Properties", "device_thermostat", 6, "Heat capacity, entropy and free energy."),
+        Page("Cohesive Energy", "hub", cohesive.render),
+        Page("Formation Energy", "science", formation.render),
+        Page("Surface Energy", "layers", surface.render),
+        Page("Work Function", "north_east", work_function.render),
+        Page("Charge Density", "blur_on", charge.render),
+        Page("Convergence Analysis", "trending_flat", convergence.render),
+        Page("Thermodynamic Properties", "device_thermostat", thermodynamics.render),
     ],
     "Results": [
         _planned("Material Comparison", "compare_arrows", 7, "Compare materials and the source of each result."),

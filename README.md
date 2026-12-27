@@ -3,11 +3,10 @@
 A research assistant for computational materials science, focused on Density
 Functional Theory (DFT), MXenes and VASP calculations.
 
-**Status: Phase 5 of 9.** The AI Research Assistant, literature search, paper analyzer,
+**Status: Phase 6 of 9.** The AI Research Assistant, literature search, paper analyzer,
 materials database search, VASP and Quantum ESPRESSO workspaces, structure analysis, VESTA
-export and the six property pages work. 14 of 27 agents are implemented: Research, Literature,
-VASP, Quantum ESPRESSO, Structure, VESTA, DFT Software, Electronic, Magnetic, Mechanical,
-Elastic Tensor, Phonon, Optical and Transport.
+export, the six property pages and the seven energy pages work. 21 of 27 agents are
+implemented; Scientific Writing, Material Comparison, ABINIT, GPAW, CP2K and WIEN2k follow.
 
 ## Install (Windows 10/11)
 
@@ -69,6 +68,23 @@ Your browser opens <http://localhost:8501>. Press `Ctrl+C` in the terminal to st
   depend on the vacuum. Limits: spectra of metals lack the free-electron (Drude) part; the
   relaxation time in transport is your assumption; orbital-projected bands and band structures
   split over several folders are not supported; Quantum ESPRESSO files are not read here.
+- **Energy pages:** energies come from `OUTCAR` files in `data/calculations`, or can be typed.
+  Runs with different ENCUT, functional, POTCAR or U values are reported, because their energies
+  must not be combined.
+
+  | Page | Needs | Gives |
+  | --- | --- | --- |
+  | Cohesive Energy | The material and each isolated atom | E_coh per atom and formula unit |
+  | Formation Energy | Compounds and each element in its stable phase | ΔE_f, energy above competing phases |
+  | Surface Energy | Slabs and the bulk with the same composition | Surface and cleavage energy |
+  | Work Function | `LOCPOT` (`LVHAR = .TRUE.`), `OUTCAR` | Work function of both surfaces |
+  | Charge Density | `CHGCAR`, `ACF.dat`, `ELFCAR` | Charge difference, Bader charges, ELF along bonds |
+  | Convergence | Three or more runs | Converged ENCUT or k-point grid |
+  | Thermodynamic | `thermal_properties.yaml` or `total_dos.dat` | F, S and C_v against temperature |
+
+  Limits: slabs whose composition differs from the bulk need chemical potentials, which are not
+  supported; Bader charges need the separate Bader program; thermodynamics is harmonic, at fixed
+  volume. Quantum ESPRESSO energies can be typed after conversion to eV.
 - **Research Project Manager:** create projects, choose a DFT code and change the status.
   Projects can be archived but not deleted.
 - **Research Resources:** links to VASP, VESTA, paper search and materials databases.
@@ -111,7 +127,7 @@ To use another Claude model, set `CLAUDE_MODEL` in `.env`.
 | `app.py` | Starts the app |
 | `ui/sidebar.py` | Sidebar sections and pages |
 | `ui/dashboard.py`, `ui/pages/` | Working pages |
-| `ui/components.py`, `ui/plots.py` | Parts shared by several pages, and plots |
+| `ui/components.py`, `ui/plots.py`, `ui/energy_inputs.py` | Parts shared by several pages, and plots |
 | `core/config.py` | Settings and logging |
 | `core/agent_manager.py` | Phases, the agent catalogue and loading of agents |
 | `core/llm.py` | Connection to AI providers (Claude for now) |
@@ -135,7 +151,7 @@ nothing.
 5. Physical properties: electronic, magnetic, mechanical, dynamical, optical, transport
    (**done**)
 6. Energy: cohesive, formation, surface, work function, charge density, convergence,
-   thermodynamics
+   thermodynamics (**done**)
 7. Comparison of Sc-based MXenes and other materials
 8. Scientific writing: LaTeX, BibTeX, reports
 9. Final integration, ABINIT, GPAW, CP2K and WIEN2k, multi-agent workflows, documentation

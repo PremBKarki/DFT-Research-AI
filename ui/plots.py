@@ -21,6 +21,8 @@ class Line:
     y: np.ndarray
     color: int = 0
     dash: str = "solid"
+    marks: str = "lines"  # "lines", "markers" or "lines+markers"
+    labels: list[str] | None = None  # shown when pointing at a marker
 
 
 @dataclass
@@ -57,9 +59,10 @@ def interactive(plot: Plot):
     figure = go.Figure()
     for line in plot.lines:
         figure.add_scatter(
-            x=line.x, y=line.y, name=line.name, mode="lines",
+            x=line.x, y=line.y, name=line.name, mode=line.marks, text=line.labels,
             line={"color": colors[line.color % len(colors)], "width": 2, "dash": line.dash},
-            hovertemplate="%{x:.4g}, %{y:.4g}",
+            marker={"size": 9},
+            hovertemplate=("%{text}<br>" if line.labels else "") + "%{x:.4g}, %{y:.4g}",
         )
     for place, _ in plot.ticks:
         figure.add_vline(x=place, line_width=1, line_color=guide, opacity=0.5)
@@ -97,7 +100,9 @@ def export(plot: Plot, kind: str) -> bytes:
     axes = figure.add_subplot()
     for line in plot.lines:
         axes.plot(
-            line.x, line.y, DASHES[line.dash], label=line.name, linewidth=1.3,
+            line.x, line.y, label=line.name, linewidth=1.3,
+            linestyle=DASHES[line.dash] if "lines" in line.marks else "none",
+            marker="o" if "markers" in line.marks else None, markersize=5,
             color=LIGHT[line.color % len(LIGHT)],
         )
     for place, _ in plot.ticks:
