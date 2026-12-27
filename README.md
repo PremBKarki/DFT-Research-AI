@@ -36,7 +36,7 @@ Your browser opens <http://localhost:8501>. Press `Ctrl+C` in the terminal to st
 
 ## Online demo
 
-`demo/streamlit_app.py` is a separate, password-protected version for Streamlit Community Cloud. It
+`demo/streamlit_app.py` is a separate version for Streamlit Community Cloud, open to everyone. It
 contains only public example files and never uses AI. How to publish it: [docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md).
 
 ## Use
@@ -161,7 +161,7 @@ its own database.
 | --- | --- |
 | `app.py`, `start.bat` | Starts the app |
 | `docs/USER_GUIDE.md` | Typical work, backup, safety and problems |
-| `demo/`, `ui/demo.py` | Online demo: example files, password and separate visitors |
+| `demo/`, `ui/demo.py` | Online demo: example files and separate visitors |
 | `ui/sidebar.py` | Sidebar sections and pages |
 | `ui/dashboard.py`, `ui/pages/` | Working pages |
 | `ui/components.py`, `ui/plots.py`, `ui/energy_inputs.py` | Parts shared by several pages, and plots |

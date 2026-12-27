@@ -1,4 +1,4 @@
-"""The online demo: closed without a password, separate visitors, no AI and no private files."""
+"""The online demo: open to everyone, separate visitors, no AI and no private files."""
 
 import gzip
 import tempfile
@@ -13,8 +13,6 @@ from database import db
 from tools.calculation_summary import collect
 from ui import demo
 
-PASSWORD = "a-long-test-password"
-
 
 @pytest.fixture(autouse=True)
 def no_visitor():
@@ -22,43 +20,13 @@ def no_visitor():
     config.use_settings(None)
 
 
-def _open(typed):
-    app = AppTest.from_file(str(ROOT / "demo" / "streamlit_app.py"), default_timeout=60)
-    app.secrets["demo_password"] = PASSWORD
-    app.run()
-    app.text_input[0].set_value(typed)
-    app.button[0].click().run()
-    return app
-
-
-@pytest.mark.parametrize(("secrets", "reason"), [
-    ({}, "secrets"),
-    ({"demo_password": ""}, "too short"),
-    ({"demo_password": "elevenchars"}, "too short"),
-    ({"Demo_password": PASSWORD}, "exact name"),
-    ({"secrets": {"demo_password": PASSWORD}}, "square brackets"),
-])
-def test_demo_stays_closed_and_says_why(secrets, reason):
-    app = AppTest.from_file(str(ROOT / "demo" / "streamlit_app.py"), default_timeout=60)
-    for name, value in secrets.items():
-        app.secrets[name] = value
-    app.run()
-    assert not app.exception
-    message = app.error[0].value
-    assert "not set up yet" in message and reason in message
-    assert PASSWORD not in message and "elevenchars" not in message
-    assert not app.text_input and not app.metric
-
-
-def test_wrong_password_is_refused():
-    app = _open(typed="wrong")
-    assert "not correct" in app.error[0].value
-    assert not app.metric
+def _open():
+    return AppTest.from_file(str(ROOT / "demo" / "streamlit_app.py"), default_timeout=60).run()
 
 
 def test_visitors_are_separate(claude, database, tmp_path, monkeypatch):
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    first, second = _open(typed=PASSWORD), _open(typed=PASSWORD)
+    first, second = _open(), _open()
     assert not first.exception and not second.exception
     assert first.metric[0].value == "1"  # the example project
     assert "not research results" in first.warning[0].value
