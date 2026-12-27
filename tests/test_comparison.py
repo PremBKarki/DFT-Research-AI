@@ -17,7 +17,7 @@ from tests.test_properties import band_yaml
 from tools import calculation_summary as summary
 from tools import material_comparison as mc
 from tools.materials_database import Material
-from ui.plots import Line, Plot, export, to_csv
+from ui.plots import Line, Plot, export, interactive, to_csv
 
 ROCKSALT = Structure.from_spacegroup(
     "Fm-3m", Lattice.cubic(4.5), ["Sc", "N"], [[0, 0, 0], [0.5, 0.5, 0.5]])
@@ -184,12 +184,18 @@ def test_latex_table():
     assert mc.escape_latex(r"\input{x}") == r"\textbackslash{}input\{x\}"
 
 
+def interactive_ticks(plot):
+    return interactive(plot).layout.xaxis.ticktext
+
+
 def test_plot_with_material_names():
     plot = Plot("Material", "Band gap (eV)", [
         Line("Database", np.array([0.0, 1.0]), np.array([0.9, 1.5]), marks="markers", symbol=1)],
         names=["ScN", "Sc2CO2"])
     assert "Database,Sc2CO2,1.5" in to_csv(plot).decode("utf-8-sig")
-    assert b"Sc2CO2" in export(plot, "svg")
+    assert export(plot, "svg").startswith(b"<?xml")
+    ticks = interactive_ticks(plot)
+    assert ticks == ("ScN", "Sc<sub>2</sub>CO<sub>2</sub>")
 
 
 # Calculation folders ---------------------------------------------------------------------

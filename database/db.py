@@ -80,6 +80,14 @@ CREATE TABLE IF NOT EXISTS results (
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 )
 """,
+    """
+CREATE TABLE IF NOT EXISTS manuscripts (
+    id INTEGER PRIMARY KEY,
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+)
+""",
 )
 
 

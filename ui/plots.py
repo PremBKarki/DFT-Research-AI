@@ -35,7 +35,7 @@ class Plot:
     x_range: tuple[float, float] | None = None
     y_range: tuple[float, float] | None = None
     ticks: list[tuple[float, str]] = field(default_factory=list)  # named places on x
-    names: list[str] | None = None  # x counts these, e.g. materials, instead of a quantity
+    names: list[str] | None = None  # formulas of materials that x counts, instead of a quantity
     zero_x: bool = False  # mark x = 0
     zero_y: bool = False
 
@@ -89,7 +89,7 @@ def interactive(plot: Plot):
             showgrid=False,
         )
     if plot.names:
-        figure.update_xaxes(tickvals=list(range(len(plot.names))), ticktext=plot.names,
+        figure.update_xaxes(tickvals=list(range(len(plot.names))), ticktext=[re.sub(r"(\d+)", r"<sub>\1</sub>", n) for n in plot.names],
                             range=(-0.5, len(plot.names) - 0.5))
     return figure
 
@@ -126,7 +126,8 @@ def export(plot: Plot, kind: str) -> bytes:
         )
         axes.set_xlim(plot.ticks[0][0], plot.ticks[-1][0])
     if plot.names:
-        axes.set_xticks(range(len(plot.names)), plot.names)
+        names = [re.sub(r"(\d+)", r"$_{\1}$", name) for name in plot.names]
+        axes.set_xticks(range(len(names)), names)
         axes.set_xlim(-0.5, len(plot.names) - 0.5)
     if plot.x_range:
         axes.set_xlim(plot.x_range)

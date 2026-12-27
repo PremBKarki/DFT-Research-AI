@@ -100,10 +100,10 @@ def test_paper_is_saved_when_bibtex_fails(database, monkeypatch):
 
 
 def test_repeated_bibtex_keys_are_made_unique():
-    from ui.pages.literature import _unique_keys
+    from tools.references import unique_keys
 
     entry = "@article{A_2024, title={T}}"
-    assert _unique_keys([entry, entry]) == [entry, "@article{A_2024_2, title={T}}"]
+    assert unique_keys([entry, entry]) == [entry, "@article{A_2024_2, title={T}}"]
 
 
 def test_materials_page_messages(monkeypatch):

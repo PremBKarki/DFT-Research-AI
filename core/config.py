@@ -11,7 +11,7 @@ from dotenv import dotenv_values
 
 APP_NAME = "DFT Research AI"
 TAGLINE = "Intelligent Computational Materials Science Research Assistant"
-CURRENT_PHASE = 7
+CURRENT_PHASE = 8
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 ROOT = Path(__file__).resolve().parent.parent
 _logging_lock = threading.Lock()

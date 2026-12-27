@@ -81,12 +81,12 @@ def _compare(saved) -> None:
     st.caption("– means that no result is saved. It does not mean zero. Several values in one cell "
                "come from different references; see All details.")
     left, right = st.columns(2)
-    left.download_button("Table (CSV)", material_comparison.to_csv(_details(chosen)),
+    left.download_button("Table (CSV)", material_comparison.to_csv(material_comparison.details(chosen)),
                          "comparison.csv", key="cmp_csv", on_click="ignore")
     right.download_button("Table (LaTeX)", material_comparison.to_latex(chosen, materials),
                           "comparison.tex", key="cmp_tex", on_click="ignore")
     with st.expander("All details"):
-        st.dataframe(_details(chosen), hide_index=True)
+        st.dataframe(material_comparison.details(chosen), hide_index=True)
     _plot(chosen, materials)
     differences = _deviations(chosen, material_comparison.phases(saved))
     show_method(
@@ -113,18 +113,6 @@ def _compare(saved) -> None:
     )
 
 
-def _details(chosen) -> list[dict]:
-    return [
-        {
-            "Material": r.material, "Property": r.property, "Value": r.shown,
-            "Unit": PROPERTIES[r.property].unit, "Source": r.source, "Method": r.method,
-            "Reference": r.reference, "Bulk or layer": r.form, "Note": r.note,
-            "Saved": r.created_at,
-        }
-        for r in material_comparison.ordered(chosen)
-    ]
-
-
 def _plot(chosen, materials) -> None:
     numeric = [key for key in PROPERTIES
                if any(r.property == key and r.value is not None for r in chosen)]
@@ -132,6 +120,10 @@ def _plot(chosen, materials) -> None:
         return
     st.subheader("Plot")
     key = st.selectbox("Property", numeric, key="cmp_property")
+    show(build_plot(chosen, materials, key), "comparison")
+
+
+def build_plot(chosen, materials, key) -> Plot:
     lines = []
     for i, source in enumerate(SOURCES):  # a source always has the same colour and symbol
         group = [r for r in chosen
@@ -144,7 +136,7 @@ def _plot(chosen, materials) -> None:
                 labels=[escape_html(" · ".join(filter(None, (r.material, r.form, r.method,
                                                              r.reference)))) for r in group],
             ))
-    show(Plot("Material", material_comparison.label(key), lines, names=materials), "comparison")
+    return Plot("Material", material_comparison.label(key), lines, names=materials)
 
 
 def escape_html(text: str) -> str:

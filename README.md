@@ -3,10 +3,10 @@
 A research assistant for computational materials science, focused on Density
 Functional Theory (DFT), MXenes and VASP calculations.
 
-**Status: Phase 7 of 9.** The AI Research Assistant, literature search, paper analyzer,
+**Status: Phase 8 of 9.** The AI Research Assistant, literature search, paper analyzer,
 materials database search, VASP and Quantum ESPRESSO workspaces, structure analysis, VESTA
-export, the six property pages, the seven energy pages and Material Comparison work. 22 of 27
-agents are implemented; Scientific Writing, ABINIT, GPAW, CP2K and WIEN2k follow.
+export, the six property pages, the seven energy pages, Material Comparison and Scientific
+Writing work. 23 of 27 agents are implemented; ABINIT, GPAW, CP2K and WIEN2k follow.
 
 ## Install (Windows 10/11)
 
@@ -93,6 +93,15 @@ Your browser opens <http://localhost:8501>. Press `Ctrl+C` in the terminal to st
   different space groups are not subtracted from each other. Wrong entries can be
   hidden but not deleted. Limits: phases of one formula share a column, so use the reference and
   note to tell them apart; transport values and work functions must be typed.
+- **Scientific Writing:** build a manuscript from saved results and papers. Texts contain codes
+  such as `[[R12]]` (a result) and `[[P3]]` (a citation), and the program inserts the values, so
+  numbers and references always match your data. Claude can draft or revise each section with the
+  same codes; you accept or reject every draft. Numbers without a code, unknown citations and
+  unsafe LaTeX are reported. Export as LaTeX, BibTeX and figures (ZIP), or as PDF if
+  [MiKTeX](https://miktex.org/) or TeX Live is installed. A data report without AI is also
+  available. Limits: a program cannot check statements in words, so read every sentence; results
+  from the literature are named in the table notes, not cited automatically; the layout is a
+  plain article, not a journal template.
 - **Research Project Manager:** create projects, choose a DFT code and change the status.
   Projects can be archived but not deleted.
 - **Research Resources:** links to VASP, VESTA, paper search and materials databases.
@@ -116,7 +125,8 @@ Never share it or commit it.
 **Privacy:** each question is sent to Anthropic together with the earlier messages of that
 conversation. The default model, Claude Opus 5.6, requires 30-day data retention. The
 paper analyzer sends the full text of the paper, so check that you may share unpublished
-manuscripts. Projects are not sent.
+manuscripts. Scientific Writing sends the selected results, papers' titles and extracted
+content, and your notes; you can view the data first. Projects are not sent.
 The VASP, structure and similar pages send nothing until you press Ask; you can view the data
 first. POTCAR contents are never read beyond the potential's name, functional and cutoff. Search words go to the literature and materials services. Do not enter confidential data you may not share.
 
@@ -161,7 +171,7 @@ nothing.
 6. Energy: cohesive, formation, surface, work function, charge density, convergence,
    thermodynamics (**done**)
 7. Comparison of Sc-based MXenes and other materials (**done**)
-8. Scientific writing: LaTeX, BibTeX, reports
+8. Scientific writing: LaTeX, BibTeX, reports (**done**)
 9. Final integration, ABINIT, GPAW, CP2K and WIEN2k, multi-agent workflows, documentation
 
 ## Principles

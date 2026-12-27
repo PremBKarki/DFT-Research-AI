@@ -260,6 +260,19 @@ def _symbol(space_group: str) -> str:
     return re.sub(r"[\s_{}$]", "", space_group)
 
 
+def details(results: list[Result]) -> list[dict]:
+    """Every result with all that is known about it, for tables and CSV files."""
+    return [
+        {
+            "Material": r.material, "Property": r.property, "Value": r.shown,
+            "Unit": PROPERTIES[r.property].unit, "Source": r.source, "Method": r.method,
+            "Reference": r.reference, "Bulk or layer": r.form, "Note": r.note,
+            "Saved": r.created_at,
+        }
+        for r in ordered(results)
+    ]
+
+
 def deviations(results: list[Result], reference: str, known: dict[tuple, str]) -> list[dict]:
     """Compare every number with each one from the reference source, for the same material,
     property and form. Pairs with different space groups are left out: `known` is from phases().
@@ -359,38 +372,68 @@ def escape_latex(text: str) -> str:
     return re.sub("|".join(map(re.escape, _SPECIAL)), lambda m: _SPECIAL[m[0]], text)
 
 
+_UNICODE = {
+    "Å": r"\AA{}", "±": r"\pm", "−": "-", "×": r"\times", "·": r"\cdot", "°": r"^\circ",
+    "≈": r"\approx", "≤": r"\leq", "≥": r"\geq", "→": r"\rightarrow", "⁻¹": "^{-1}",
+    "⁻": "^{-}", "¹": "^1", "²": "^2", "³": "^3", "∞": r"\infty",
+    "↑": r"\uparrow", "↓": r"\downarrow", "Γ": r"\Gamma", "Δ": r"\Delta", "Φ": r"\Phi",
+    "Σ": r"\Sigma", "Ω": r"\Omega", "α": r"\alpha", "β": r"\beta", "γ": r"\gamma",
+    "δ": r"\delta", "ε": r"\varepsilon", "θ": r"\theta", "κ": r"\kappa", "λ": r"\lambda",
+    "μ": r"\mu", "µ": r"\mu", "ν": r"\nu", "π": r"\pi", "ρ": r"\rho", "σ": r"\sigma",
+    "τ": r"\tau", "φ": r"\varphi", "χ": r"\chi", "ψ": r"\psi", "ω": r"\omega",
+    **{chr(0x2080 + n): f"_{n}" for n in range(10)},
+}
+
+
+def latex_symbols(text: str) -> str:
+    """Replace symbols that pdflatex does not know, inside and outside formulas."""
+    def one(match: re.Match) -> str:
+        latex = _UNICODE[match[0]]
+        return rf"\text{{{latex}}}" if match[0] == "Å" else rf"\ensuremath{{{latex}}}"
+
+    text = text.replace("\u2010", "-").replace("\u202f", "~").replace("\u00a0", "~")
+    return re.sub("|".join(map(re.escape, _UNICODE)), one, text)
+
+
 def _group_latex(symbol: str) -> str:
     """Write a space group such as P6_3/mmc or R-3m with subscript and overbar."""
     symbol = re.sub(r"_(\d)", r"_{\1}", symbol)
     return "$" + re.sub(r"-(\d)", r"\\bar{\1}", symbol) + "$"
 
 
+def shown_latex(result: Result) -> str:
+    """The value as it is printed, without unit."""
+    if result.property == "Space group" and re.fullmatch(r"[A-Za-z0-9_/-]+", result.shown):
+        return _group_latex(result.shown)
+    if result.value is None:
+        return escape_latex(result.shown)
+    return escape_latex(re.sub(r"^-", "−", result.shown))
+
+
 def to_latex(results: list[Result], materials: list[str]) -> str:
-    """A table for a paper (needs the booktabs package). Numbers point to the sources."""
+    """A table for a paper (needs the booktabs and graphicx packages). Numbers point to the sources."""
     numbers: dict[tuple, int] = {}
     rows: dict[str, dict[str, list[str]]] = {}
     for r in ordered(results):
         mark = numbers.setdefault((r.source, r.method, r.reference), len(numbers) + 1)
-        if r.property == "Space group" and re.fullmatch(r"[A-Za-z0-9_/-]+", r.shown):
-            shown = _group_latex(r.shown)
-        elif r.value is None:
-            shown = escape_latex(r.shown)
-        else:
-            shown = escape_latex(re.sub(r"^-", "−", r.shown))
         rows.setdefault(r.property, {}).setdefault(r.material, []).append(
-            f"{shown}\\textsuperscript{{{mark}}}")
+            f"{shown_latex(r)}\\textsuperscript{{{mark}}}")
     lines = [
-        "% Needs \\usepackage{booktabs}", "\\begin{table}", "\\centering",
-        "\\caption{Comparison of " + ", ".join(map(_formula_latex, materials)) + ".}",
+        "% Needs \\usepackage{booktabs,graphicx}", "\\begin{table}[htbp]", "\\centering",
+        "\\caption{Comparison of " + ", ".join(map(formula_latex, materials)) + ".}",
+        "\\smallskip",
+        "\\label{tab:comparison}",
+        # A table that is too wide is made smaller.
+        "\\resizebox{\\ifdim\\width>\\textwidth\\textwidth\\else\\width\\fi}{!}{%",
         "\\begin{tabular}{l" + "l" * len(materials) + "}", "\\toprule",
-        " & ".join(["Property", *map(_formula_latex, materials)]) + r" \\", "\\midrule",
+        " & ".join(["Property", *map(formula_latex, materials)]) + r" \\", "\\midrule",
     ]
     for key, cells in rows.items():
         unit = PROPERTIES[key].latex
         title = escape_latex(key) + (f" ({unit})" if unit else "")
         lines.append(" & ".join([title, *(", ".join(cells.get(m, ["--"])) for m in materials)])
                      + r" \\")
-    lines += ["\\bottomrule", "\\end{tabular}", "", "\\medskip", "\\footnotesize"]
+    lines += ["\\bottomrule", "\\end{tabular}}", "", "\\medskip", "\\footnotesize"]
     for (source, method, reference), mark in numbers.items():
         source = "This work" if source == USER else source
         note = ", ".join(escape_latex(part) for part in (source, method, reference) if part)
@@ -398,7 +441,7 @@ def to_latex(results: list[Result], materials: list[str]) -> str:
     return "\n".join([*lines, "\\end{table}", ""])
 
 
-def _formula_latex(formula: str) -> str:
+def formula_latex(formula: str) -> str:
     return re.sub(r"(\d+)", r"$_{\1}$", formula)
 
 

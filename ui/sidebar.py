@@ -4,7 +4,6 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from ui import dashboard
-from ui.components import planned_page
 from ui.pages import (
     assistant,
     charge,
@@ -32,6 +31,7 @@ from ui.pages import (
     vasp,
     vesta,
     work_function,
+    writing,
 )
 
 
@@ -44,10 +44,6 @@ class Page(NamedTuple):
     def slug(self) -> str:
         """Web address of the page, e.g. work-function."""
         return self.title.lower().replace(" ", "-")
-
-
-def _planned(title: str, icon: str, phase: int, description: str) -> Page:
-    return Page(title, icon, planned_page(title, phase, description))
 
 
 SECTIONS: dict[str, list[Page]] = {
@@ -87,7 +83,7 @@ SECTIONS: dict[str, list[Page]] = {
     ],
     "Results": [
         Page("Material Comparison", "compare_arrows", comparison.render),
-        _planned("Scientific Writing", "edit_note", 8, "Drafts, LaTeX tables and equations, and references."),
+        Page("Scientific Writing", "edit_note", writing.render),
     ],
     "Manage": [
         Page("Research Project Manager", "assignment", projects.render),

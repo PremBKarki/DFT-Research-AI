@@ -13,7 +13,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from core.agent_manager import PHASES, agents_for_page, load_agent
+from core.agent_manager import agents_for_page, load_agent
 from core.config import CURRENT_PHASE, get_settings
 from core.llm import LLMError, get_provider
 from database import db
@@ -250,15 +250,3 @@ def planned_agents(page: str) -> None:
             st.subheader(f"{agent.name} Agent")
             st.caption(f"Planned for Phase {agent.phase}. Not available yet.")
             st.markdown("\n".join(f"- {item}" for item in agent.capabilities))
-
-
-def planned_page(title: str, phase: int, description: str) -> Callable[[], None]:
-    """Build a page for a feature that is not implemented yet."""
-
-    def page() -> None:
-        st.title(title)
-        st.write(description)
-        st.info(f"Not available yet. Planned for Phase {phase}: {PHASES[phase - 1]}.")
-        planned_agents(title)
-
-    return page

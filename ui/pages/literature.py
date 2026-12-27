@@ -1,12 +1,10 @@
 """Search for papers and keep a list of references."""
 
-import re
-
 import streamlit as st
 
 from core.config import get_settings
 from database import library
-from tools import literature_search
+from tools import literature_search, references
 from tools.web import ServiceError
 from ui.components import escape, storage_errors
 
@@ -90,25 +88,13 @@ def _saved() -> None:
             "url": st.column_config.LinkColumn("Link"),
         },
     )
-    entries = _unique_keys([p["bibtex"] for p in papers if p["bibtex"]])
+    entries = references.unique_keys(
+        [p["bibtex"] for p in reversed(papers) if p["bibtex"]]  # oldest first: keys stay the same
+    )
     if entries:
         st.download_button(
-            "Download BibTeX", "\n\n".join(entries) + "\n", "references.bib"
+            "Download BibTeX", "\n\n".join(map(references.clean, entries)) + "\n", "references.bib"
         )
     missing = len(papers) - len(entries)
     if missing:
         st.caption(f"{missing} saved without BibTeX.")
-
-
-def _unique_keys(entries: list[str]) -> list[str]:
-    """doi.org can give two papers the same key, e.g. Smith_2024. Add a letter."""
-    seen: dict[str, int] = {}
-    result = []
-    for entry in entries:
-        match = re.match(r"\s*@\w+\{([^,\s]+),", entry)
-        if match:
-            count = seen[match[1]] = seen.get(match[1], 0) + 1
-            if count > 1:
-                entry = f"{entry[: match.end(1)]}_{count}{entry[match.end(1) :]}"
-        result.append(entry)
-    return result
