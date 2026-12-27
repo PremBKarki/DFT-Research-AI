@@ -13,14 +13,16 @@ class ServiceError(Exception):
     """A problem with an outside service, in words that can be shown to the user."""
 
 
-def fetch(service: str, url: str, params: dict | None = None, accept: str = "") -> httpx2.Response:
+def fetch(
+    service: str, url: str, params: dict | None = None, accept: str = "", timeout: float = 30
+) -> httpx2.Response:
     """Return a successful response, or raise ServiceError naming the service."""
     try:
         response = httpx2.get(
             url,
             params=params,
             headers={"Accept": accept} if accept else None,
-            timeout=30,
+            timeout=timeout,
             follow_redirects=True,
         )
     except httpx2.HTTPError as error:
@@ -34,9 +36,11 @@ def fetch(service: str, url: str, params: dict | None = None, accept: str = "") 
     return response
 
 
-def fetch_json(service: str, url: str, params: dict | None = None) -> dict:
+def fetch_json(
+    service: str, url: str, params: dict | None = None, timeout: float = 30
+) -> dict:
     try:
-        data = fetch(service, url, params).json()
+        data = fetch(service, url, params, timeout=timeout).json()
     except ValueError as error:
         raise ServiceError(f"{service} returned an unreadable answer.") from error
     if not isinstance(data, dict):

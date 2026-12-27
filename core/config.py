@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import threading
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -67,6 +68,21 @@ def get_settings() -> Settings:
         claude_model=read("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL),
         llm_provider=read("LLM_PROVIDER", "claude").lower(),
     )
+
+
+def save_api_key(key: str) -> None:
+    """Write the Claude key to .env and keep the other lines. Raises ValueError if it looks wrong."""
+    key = key.strip().strip("\"'")
+    if not re.fullmatch(r"sk-ant-[\w-]{20,}", key, flags=re.ASCII):
+        raise ValueError("This does not look like a Claude API key. It starts with sk-ant- and is "
+                         "shown once, when you create it.")
+    file = ROOT / ".env"
+    text = file.read_text(encoding="utf-8") if file.exists() else ""
+    line = f"ANTHROPIC_API_KEY={key}"
+    text, changed = re.subn(r"^\s*ANTHROPIC_API_KEY\s*=.*$", line, text, flags=re.M)
+    if not changed:
+        text = f"{text.rstrip()}\n{line}\n".lstrip()
+    file.write_text(text, encoding="utf-8")
 
 
 def setup_logging(level: str) -> None:

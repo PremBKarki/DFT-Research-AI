@@ -79,3 +79,30 @@ def test_settings_connection_test(claude):
     app = AppTest.from_function(page, default_timeout=30).run()
     app.button[0].click().run()
     assert "Fake Claude" in app.success[0].value
+
+
+def test_key_is_saved_from_the_settings_page(claude, monkeypatch, tmp_path):
+    from core import config
+
+    file = tmp_path / ".env"
+    file.write_text("# note\nANTHROPIC_API_KEY=\nLOG_LEVEL=INFO\n", encoding="utf-8")
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+
+    def page():
+        from ui.pages import settings
+
+        settings.render()
+
+    app = AppTest.from_function(page, default_timeout=30).run()
+    app.text_input[0].input("my password")
+    app = app.button[0].click().run()
+    assert "does not look like" in app.error[0].value
+    key = "sk-ant-" + "a1_-" * 8
+    app.text_input[0].input(f" {key} ")
+    app = app.button[0].click().run()
+    assert not app.exception
+    assert "Connected" in app.success[0].value  # tested at once
+    shown = [*app.markdown, *app.caption, *app.info, *app.success, *app.text_input]
+    assert not any(key in str(element.value) for element in shown)
+    assert file.read_text(encoding="utf-8") == f"# note\nANTHROPIC_API_KEY={key}\nLOG_LEVEL=INFO\n"

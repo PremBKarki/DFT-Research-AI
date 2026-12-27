@@ -19,17 +19,18 @@ class Paper:
     citations: int | None
     abstract: str
     retracted: bool
+    sources: tuple[str, ...] = ()  # services that found it, in a deep search
 
 
 def search(query: str, api_key: str = "") -> tuple[str, list[Paper]]:
     """Return the name of the service used and the papers it found."""
     try:
-        return "OpenAlex", _openalex(query, api_key)
+        return "OpenAlex", openalex(query, api_key)
     except ServiceError:
-        return "Crossref", _crossref(query)
+        return "Crossref", crossref(query)
 
 
-def _openalex(query: str, api_key: str) -> list[Paper]:
+def openalex(query: str, api_key: str) -> list[Paper]:
     params = {"search": query, "per-page": RESULTS}
     if api_key:
         params["api_key"] = api_key
@@ -64,7 +65,7 @@ def _abstract(index: dict | None) -> str:
     return plain_text(" ".join(word for _, word in sorted(words)))
 
 
-def _crossref(query: str) -> list[Paper]:
+def crossref(query: str) -> list[Paper]:
     data = fetch_json(
         "Crossref",
         "https://api.crossref.org/works",

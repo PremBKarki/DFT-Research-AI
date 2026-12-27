@@ -51,7 +51,12 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   requests first. Limits: the chat itself cannot open files or search; the Literature Agent sees
   abstracts, not full papers; agents never start calculations; answers must be checked.
 - **Literature Search:** search OpenAlex (or Crossref if it is unavailable), save papers and
-  download their BibTeX from doi.org.
+  download their BibTeX from doi.org. **Deep search** asks 9 paper databases (OpenAlex, Crossref,
+  Semantic Scholar, arXiv, Europe PMC, DOAJ, CORE, HAL, Zenodo) and 5 library catalogues (Open
+  Library, Internet Archive, and the national libraries of Germany, France and Sweden) at once and
+  joins repeated papers. It also links to about 65 search engines and libraries, such as Google,
+  Baidu and WorldCat, which do not let programs read their results. Limits: at most 20 results of
+  each database, abstracts instead of full papers, and some databases limit requests.
 - **Research Paper Analyzer:** Claude extracts methods and results from a PDF. The app then
   checks that each quotation and value really is on the stated page and marks those it
   cannot confirm. Figures, scanned pages and equations are not read reliably.
@@ -141,13 +146,8 @@ contains only public example files and never uses AI. How to publish it: [docs/O
 ## API key (for the AI Research Assistant)
 
 Create a key in the [Claude Console](https://platform.claude.com/). API use is billed there
-per token, separately from a Claude subscription. Then run:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Open `.env`, add your key and use **Settings > Test connection**. Git ignores this file.
+per token, separately from a Claude subscription. Paste the key under **Settings** and press
+**Save key**. The app writes it to the file `.env` and tests the connection. Git ignores this file.
 Never share it or commit it.
 
 **Privacy:** each question is sent to Anthropic together with the earlier messages of that
@@ -187,7 +187,7 @@ its own database.
 | `core/workflow_manager.py`, `core/workflows.py` | Agents working together, and what each receives |
 | `agents/` | Working agents |
 | `tools/` | Search, file reading, checks and calculations, without AI |
-| `core/resources.py`, `core/software_registry.py` | Books, websites and DFT packages |
+| `core/resources.py`, `core/search_engines.py`, `core/software_registry.py` | Books, websites, search engines and DFT packages |
 | `database/` | SQLite storage of projects, conversations, papers, books, saved results and workflow results |
 | `data/`, `outputs/` | Your papers, calculations and results (ignored by Git) |
 | `tests/` | Automated tests |
