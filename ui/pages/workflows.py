@@ -142,7 +142,7 @@ def _ask(path, provider, title, goal, facts, tasks, key) -> None:
     count = len(tasks) + 1
     if tasks:
         st.write(f"**{count} AI requests:** {names}, then Research.")
-    if st.button(f"Ask the agents ({count} paid requests)", key=f"wf_run_{key}",
+    if st.button(f"Ask the agents ({count} {'free' if get_settings().local_ai else 'paid'} requests)", key=f"wf_run_{key}",
                  disabled=provider is None or not goal or not tasks):
         outcome = workflow_manager.Outcome(goal, facts)
         st.session_state.pop(f"wf_result_{key}", None)

@@ -11,6 +11,7 @@ from core.agent_manager import load_agent
 from core.config import get_settings
 from core.llm import Completion, LLMError, get_provider
 from database import conversations
+from ui.components import choose_ai
 from ui.pages import workflows
 
 log = logging.getLogger("dft.ui")
@@ -20,6 +21,7 @@ def render() -> None:
     st.title("AI Research Assistant")
     view = st.radio("View", ["Chat", "Workflows"], horizontal=True, key="assistant_view",
                     label_visibility="collapsed")
+    choose_ai("assistant")
     if view == "Workflows":
         workflows.render()
         return
@@ -32,8 +34,10 @@ def render() -> None:
         st.info(f"{error} See Settings for the steps to set this up.")
         return
     st.caption(
-        "Your messages are sent to the AI provider and use paid API credit. AI answers "
-        "can be wrong: check values and references before using them."
+        ("Free AI on this computer: your messages stay here, and an answer can take some minutes. "
+         if settings.local_ai else
+         "Your messages are sent to the AI provider and use paid API credit. ")
+        + "AI answers can be wrong: check values and references before using them."
     )
     try:
         _chat(settings.database_path, provider)
@@ -109,7 +113,7 @@ def _answer(path: Path, provider, conversation_id: int, history: list[dict]) -> 
         st.button("Try again", on_click=st.session_state.update, args=({"answer_now": True},))
         return
     if not answer:
-        st.error("Claude returned an empty answer. Try rephrasing your question.")
+        st.error("The AI returned an empty answer. Try rephrasing your question.")
         return
     conversations.add_answer(path, conversation_id, answer, finished[0])
     st.rerun()

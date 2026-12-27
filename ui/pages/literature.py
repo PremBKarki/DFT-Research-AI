@@ -130,12 +130,14 @@ def _deep_papers(query: str, papers) -> None:
     if shown < len(papers) and st.button("Show more"):
         st.session_state["deep_shown"] += STEP
         st.rerun()
+    # The free AI on this computer can only read short texts.
+    count, letters = (10, 1000) if get_settings().local_ai else (STEP, 1500)
     ask_agent(
         "literature_agent",
         {"search": query, "papers": [
             {"number": number, "title": paper.title, "authors": paper.authors[:200],
-             "year": paper.year, "journal": paper.venue, "abstract": paper.abstract[:1500] or None}
-            for number, paper in enumerate(papers[:STEP], start=1)
+             "year": paper.year, "journal": paper.venue, "abstract": paper.abstract[:letters] or None}
+            for number, paper in enumerate(papers[:count], start=1)
         ]},
         f"Summarize what these papers report about {query}, and name possible gaps.",
         name="deep",

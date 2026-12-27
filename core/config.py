@@ -15,6 +15,7 @@ APP_NAME = "DFT Research AI"
 TAGLINE = "Intelligent Computational Materials Science Research Assistant"
 CURRENT_PHASE = 9
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
+DEFAULT_OLLAMA_MODEL = "qwen3:4b"  # 2.5 GB, for computers with 8 to 16 GB of memory
 ROOT = Path(__file__).resolve().parent.parent
 _logging_lock = threading.Lock()
 # Set only by the online demo, where every visitor has separate data.
@@ -30,12 +31,19 @@ class Settings:
     openalex_api_key: str = field(default="", repr=False)
     claude_model: str = DEFAULT_CLAUDE_MODEL
     llm_provider: str = "claude"
+    ollama_model: str = DEFAULT_OLLAMA_MODEL
+    ollama_url: str = "http://127.0.0.1:11434"
     exports_path: Path = ROOT / "outputs" / "exports"
     demo: bool = False
 
     @property
     def has_api_key(self) -> bool:
         return bool(self.anthropic_api_key)
+
+    @property
+    def local_ai(self) -> bool:
+        """True if AI runs on this computer: free and private, but with short texts only."""
+        return self.llm_provider == "ollama"
 
 
 def use_settings(settings: Settings | None) -> None:
@@ -67,6 +75,8 @@ def get_settings() -> Settings:
         openalex_api_key=read("OPENALEX_API_KEY"),
         claude_model=read("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL),
         llm_provider=read("LLM_PROVIDER", "claude").lower(),
+        ollama_model=read("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL),
+        ollama_url=read("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/"),
     )
 
 
@@ -76,10 +86,19 @@ def save_api_key(key: str) -> None:
     if not re.fullmatch(r"sk-ant-[\w-]{20,}", key, flags=re.ASCII):
         raise ValueError("This does not look like a Claude API key. It starts with sk-ant- and is "
                          "shown once, when you create it.")
+    _write_env("ANTHROPIC_API_KEY", key)
+
+
+def save_provider(name: str) -> None:
+    """Remember which AI to use."""
+    _write_env("LLM_PROVIDER", name)
+
+
+def _write_env(name: str, value: str) -> None:
     file = ROOT / ".env"
     text = file.read_text(encoding="utf-8") if file.exists() else ""
-    line = f"ANTHROPIC_API_KEY={key}"
-    text, changed = re.subn(r"^\s*ANTHROPIC_API_KEY\s*=.*$", line, text, flags=re.M)
+    line = f"{name}={value}"
+    text, changed = re.subn(rf"^[ \t]*{name}[ \t]*=.*$", line, text, flags=re.M)
     if not changed:
         text = f"{text.rstrip()}\n{line}\n".lstrip()
     file.write_text(text, encoding="utf-8")

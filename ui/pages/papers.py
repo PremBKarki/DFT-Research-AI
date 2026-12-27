@@ -10,13 +10,14 @@ from core.config import get_settings
 from core.llm import LLMError, get_provider
 from database import library
 from tools.pdf_reader import MAX_PAGES, PdfError, read_pages
-from ui.components import escape, storage_errors
+from ui.components import choose_ai, escape, storage_errors
 
 
 @storage_errors
 def render() -> None:
     st.title("Research Paper Analyzer")
     st.write("Extract methods and results from papers, then compare papers.")
+    choose_ai("papers")
     settings = get_settings()
     try:
         provider = get_provider(settings)
@@ -44,8 +45,10 @@ def _label(row: dict) -> str:
 def _upload(settings, provider) -> None:
     upload = st.file_uploader("PDF paper", type="pdf")
     st.caption(
-        f"Up to {MAX_PAGES} pages. Analysis sends the paper's text to the AI provider and "
-        "uses paid credit. Figures and scanned pages are not read."
+        ("The free AI on this computer can read only short papers, up to about 10 pages, and "
+         "needs several minutes. " if settings.local_ai else
+         f"Up to {MAX_PAGES} pages. Analysis sends the paper's text to the AI provider and uses "
+         "paid credit. ") + "Figures and scanned pages are not read."
     )
     if upload is None:
         return

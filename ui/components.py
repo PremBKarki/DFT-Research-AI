@@ -14,7 +14,7 @@ from pathlib import Path
 import streamlit as st
 
 from core.agent_manager import load_agent
-from core.config import get_settings
+from core.config import get_settings, save_provider
 from core.llm import LLMError, get_provider
 from database import db
 from tools.number_check import unknown_numbers
@@ -213,6 +213,30 @@ def finish(module: str, key: str, facts: dict, example: str) -> None:
     ask_agent(module, facts, example, key)
 
 
+AI_CHOICES = {"ollama": "Free: on this computer", "claude": "Paid: Claude API"}
+
+
+def choose_ai(key: str) -> None:
+    """Let the user switch between free and paid AI. The choice counts for the whole app."""
+    settings = get_settings()
+    if settings.demo:
+        return
+    name = f"ai_{key}"
+
+    def changed() -> None:
+        try:
+            save_provider(st.session_state[name])
+        except OSError:
+            log.exception("Could not save the choice of AI")
+            st.toast("The choice could not be saved. See logs/app.log.")
+
+    # Set before drawing, so that all switches in the app show the same choice.
+    st.session_state[name] = (
+        settings.llm_provider if settings.llm_provider in AI_CHOICES else None)
+    st.radio("AI for answers", AI_CHOICES, format_func=AI_CHOICES.get, horizontal=True, key=name,
+             on_change=changed)
+
+
 def ask_agent(
     module: str, facts: dict, example: str, name: str | None = None, task: str = "respond"
 ) -> None:
@@ -221,6 +245,7 @@ def ask_agent(
     `task` is the function of the agent that answers.
     """
     st.subheader("Ask the AI")
+    choose_ai(name or module)
     try:
         provider = get_provider(get_settings())
     except LLMError as error:

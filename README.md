@@ -140,17 +140,28 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   GPAW, CP2K and WIEN2k. Limits: these results cannot be used on the property and energy pages,
   which read VASP files; band structures and DOS of these programs are not plotted; the GPAW
   reader follows its source code and was not tested with a real output.
-- **Settings:** set up and test the Claude connection, and see where your data is stored.
+- **Settings:** choose free or paid AI, test the connection, and see where your data is stored.
 - **Light/dark theme:** use the menu at the top right, under Settings.
 
-## API key (for the AI Research Assistant)
+## AI: free or paid
+
+Set up one or both under **Settings**, and switch between them there or at any place that offers
+AI answers. Everything outside the AI answers works without either.
+
+- **Free, on this computer:** install [Ollama](https://ollama.com/download), then press **Download
+  model** in Settings (`qwen3:4b`, 2.5 GB). No key, and your data stays on the computer. Limits:
+  the model is small, so it makes more mistakes than Claude; an answer can take minutes on a
+  laptop; long papers and large data are refused. `OLLAMA_MODEL` in `.env` selects another model.
+- **Paid, Claude API:** better answers and long texts, see below.
+
+### Claude API key
 
 Create a key in the [Claude Console](https://platform.claude.com/). API use is billed there
 per token, separately from a Claude subscription. Paste the key under **Settings** and press
 **Save key**. The app writes it to the file `.env` and tests the connection. Git ignores this file.
 Never share it or commit it.
 
-**Privacy:** each question is sent to Anthropic together with the earlier messages of that
+**Privacy with Claude:** each question is sent to Anthropic together with the earlier messages of that
 conversation. The default model, Claude Opus 5.6, requires 30-day data retention. The
 paper analyzer sends the full text of the paper, so check that you may share unpublished
 manuscripts. Scientific Writing sends the selected results, papers' titles and extracted
@@ -183,7 +194,8 @@ its own database.
 | `ui/components.py`, `ui/plots.py`, `ui/energy_inputs.py` | Parts shared by several pages, and plots |
 | `core/config.py` | Settings and logging |
 | `core/agent_manager.py` | Phases, the agent catalogue and loading of agents |
-| `core/llm.py` | Connection to AI providers (Claude for now) |
+| `core/llm.py` | Connection to AI providers (Claude) |
+| `core/ollama.py` | Free AI on this computer |
 | `core/workflow_manager.py`, `core/workflows.py` | Agents working together, and what each receives |
 | `agents/` | Working agents |
 | `tools/` | Search, file reading, checks and calculations, without AI |

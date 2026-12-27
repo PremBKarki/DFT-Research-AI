@@ -16,7 +16,7 @@ from tools import latex, literature_search, manuscript, references
 from tools import material_comparison as mc
 from tools.equations import EQUATIONS
 from tools.web import ServiceError
-from ui.components import escape, show_findings, storage_errors
+from ui.components import choose_ai, escape, show_findings, storage_errors
 from ui.pages.comparison import build_plot
 from ui.plots import export
 
@@ -208,6 +208,7 @@ def readable(text: str) -> str:
 
 def _draft(path, number, name, details, data, labels, text) -> None:
     st.subheader("Ask the AI for a draft")
+    choose_ai("writing")
     try:
         provider = get_provider(get_settings())
     except LLMError as error:

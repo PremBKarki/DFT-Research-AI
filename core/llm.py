@@ -174,7 +174,13 @@ def _explain(error: Exception) -> LLMError:
     return LLMError(text)
 
 
-_PROVIDERS = {"claude": ClaudeProvider}
+def _ollama(settings: Settings) -> Provider:
+    from core.ollama import OllamaProvider  # it needs this module
+
+    return OllamaProvider(settings)
+
+
+_PROVIDERS = {"claude": ClaudeProvider, "ollama": _ollama}
 
 
 def warm_up() -> None:

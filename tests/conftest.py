@@ -9,6 +9,7 @@ def database(tmp_path, monkeypatch):
     path = tmp_path / "test.db"
     monkeypatch.setenv("DFT_DATABASE_PATH", str(path))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    monkeypatch.setenv("LLM_PROVIDER", "claude")
     return path
 
 

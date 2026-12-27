@@ -77,7 +77,7 @@ def test_settings_connection_test(claude):
         settings.render()
 
     app = AppTest.from_function(page, default_timeout=30).run()
-    app.button[0].click().run()
+    app.button(key="test_claude").click().run()
     assert "Fake Claude" in app.success[0].value
 
 
@@ -96,11 +96,11 @@ def test_key_is_saved_from_the_settings_page(claude, monkeypatch, tmp_path):
 
     app = AppTest.from_function(page, default_timeout=30).run()
     app.text_input[0].input("my password")
-    app = app.button[0].click().run()
+    app = next(b for b in app.button if b.label == "Save key").click().run()
     assert "does not look like" in app.error[0].value
     key = "sk-ant-" + "a1_-" * 8
     app.text_input[0].input(f" {key} ")
-    app = app.button[0].click().run()
+    app = next(b for b in app.button if b.label == "Save key").click().run()
     assert not app.exception
     assert "Connected" in app.success[0].value  # tested at once
     shown = [*app.markdown, *app.caption, *app.info, *app.success, *app.text_input]
