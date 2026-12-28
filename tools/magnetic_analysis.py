@@ -22,6 +22,7 @@ class Moments:
     energy: float | None  # eV per cell, sigma -> 0
     settings: dict = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
+    without_spin: bool = False  # ISPIN = 1: every moment is zero by construction
 
     @property
     def units(self) -> int:
@@ -42,6 +43,8 @@ class Moments:
     @property
     def order(self) -> str:
         """Describe the pattern of the moments that the calculation ended with."""
+        if self.without_spin:
+            return "Non-magnetic (calculated without spin)"
         if len(self.atoms[0]) == 3:
             large = any(hypot(*moment) > MAGNETIC for moment in self.atoms)
             return "Non-collinear calculation" if large else "Non-magnetic"
@@ -57,8 +60,11 @@ class Moments:
         return "Ferrimagnetic (opposite moments, not cancelled)"
 
 
-def read_moments(folder: Path) -> Moments:
-    """Read the last moments in OUTCAR."""
+def read_moments(folder: Path, allow_no_spin: bool = False) -> Moments:
+    """Read the last moments in OUTCAR.
+
+    With `allow_no_spin`, a run with ISPIN = 1 is accepted as a non-magnetic reference.
+    """
     path = folder / "OUTCAR"
     if not path.is_file():
         raise ValueError("OUTCAR is needed for magnetic moments.")
@@ -82,6 +88,9 @@ def read_moments(folder: Path) -> Moments:
                 total = values if values and None not in values else None
             elif match := re.match(r"\s*magnetization \(([xyz])\)", line):
                 columns, tables[match[1]] = _read_table(lines)
+    without_spin = run.parameters.get("ISPIN") == 1 and not noncollinear and not tables
+    if without_spin and allow_no_spin:
+        columns, tables, total = ["tot"], {"x": [[0.0]] * sum(counts)}, [0.0]
     if not tables:
         raise ValueError("OUTCAR has no atomic moments. Use ISPIN = 2 (or spin-orbit coupling) "
                          "and LORBIT = 11.")
@@ -104,6 +113,7 @@ def read_moments(folder: Path) -> Moments:
         total if total and len(total) == len(axes) else None,
         run.energy,
         {"VASP": run.version, **run.parameters},
+        without_spin=without_spin,
     )
     moments.findings = _assess(moments, run)
     return moments
@@ -180,6 +190,9 @@ def compare(runs: dict[str, Moments]) -> tuple[list[dict], list[Finding]]:
     bad = [n for n, r in runs.items() if any(f.level == "problem" for f in r.findings)]
     if bad:
         found.append(problem(f"Not finished or not converged: {', '.join(bad)}."))
+    if reference := [name for name, run in runs.items() if run.without_spin]:
+        found.append(good(f"Calculated without spin (ISPIN = 1), so used as the non-magnetic "
+                          f"reference: {', '.join(reference)}."))
     if len({row["pattern"] for row in rows}) < len(rows):
         found.append(warning("Some calculations ended in the same kind of pattern. A start can "
                              "change during the run, so compare the atomic moments."))

@@ -6,7 +6,7 @@ The models are much smaller than Claude: slower on a laptop, and wrong more ofte
 import json
 import logging
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 
 import httpx2
 from pydantic import BaseModel, ValidationError
@@ -22,6 +22,12 @@ CONTEXTS = (8192, 16384)  # tokens of question and answer; more needs too much m
 _CHARACTERS = 2.5  # per token, a careful guess for text with many numbers
 # A laptop can need minutes before the first word, also because it answers one request at a time.
 _TIMEOUT = httpx2.Timeout(1800, connect=5)
+
+
+class _Direct(BaseModel):
+    """A form with one field. Filling in a form makes a thinking model answer at once."""
+
+    answer: str
 
 
 class OllamaProvider:
@@ -78,17 +84,26 @@ class OllamaProvider:
         }
         last: dict = {}
         hidden = "" if thinks else None  # text that may be thinking; None once the answer began
-        for part in self._lines("/api/chat", body):
-            text = (part.get("message") or {}).get("content") or ""
-            if hidden is not None:
-                hidden += text
-                _, end, text = hidden.partition("</think>")
-                text = text.lstrip()
-                if end and text:
-                    hidden = None
-            if text:
-                yield text
-            last = part
+        with closing(self._lines("/api/chat", body)) as lines:
+            for count, part in enumerate(lines, start=1):  # about one token each
+                text = (part.get("message") or {}).get("content") or ""
+                if hidden is not None:
+                    hidden += text
+                    _, end, text = hidden.partition("</think>")
+                    text = text.lstrip()
+                    if end and text:
+                        hidden = None
+                    elif not end and count >= MAX_THINKING and not part.get("done"):
+                        break  # open questions can make a small model think without end
+                if text:
+                    yield text
+                last = part
+            else:
+                count = 0
+        if count:
+            log.warning("Ollama: stopped thinking after %s tokens, asked for a direct answer", count)
+            yield from self._answer_directly(system, messages)
+            return
         if not last.get("done"):
             raise LLMError("The free AI stopped before the end of its answer. Please try again.")
         if hidden is not None:  # no answer after the thinking, or no thinking at all
@@ -98,6 +113,21 @@ class OllamaProvider:
             yield hidden
         yield Completion(self._model, last.get("prompt_eval_count", 0), last.get("eval_count", 0),
                          truncated=last.get("done_reason") == "length")
+
+    def _answer_directly(self, system: str, messages: list[dict]) -> Iterator[str | Completion]:
+        *parts, info = self._chat(system, messages, format=_Direct.model_json_schema())
+        try:
+            text = _Direct.model_validate_json("".join(parts)).answer.strip()
+        except ValidationError:
+            text = ""
+        if not text:
+            raise LLMError("The free AI did not reach an answer. Ask a shorter or simpler "
+                           "question, or try again.")
+        # In JSON, LaTeX such as \frac needs two backslashes. With one, \f becomes a control sign.
+        for sign, letter in (("\t", "t"), ("\f", "f"), ("\b", "b"), ("\r", "r")):
+            text = text.replace(sign, "\\" + letter)
+        yield text
+        yield info
 
     def _thinks(self) -> bool:
         with self._request("POST", "/api/show", {"model": self._model}) as response:

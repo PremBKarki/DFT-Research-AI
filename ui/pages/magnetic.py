@@ -73,6 +73,13 @@ def _moments() -> None:
     )
 
 
+def _read(name: str, folder) -> magnetic_analysis.Moments:
+    try:
+        return magnetic_analysis.read_moments(folder, allow_no_spin=True)
+    except ValueError as error:
+        raise ValueError(f"{name}: {error}") from error
+
+
 def _compare() -> None:
     root = get_settings().database_path.parent / "calculations"
     folders = find_folders(root, ("OUTCAR",)) if root.exists() else []
@@ -88,7 +95,7 @@ def _compare() -> None:
         st.session_state.pop("magnetic_comparison", None)
         try:
             with st.spinner("Reading files..."):
-                runs = {n: magnetic_analysis.read_moments(names[n]) for n in chosen}
+                runs = {n: _read(n, names[n]) for n in chosen}
                 rows, findings = magnetic_analysis.compare(runs)
         except ValueError as error:
             st.error(str(error))

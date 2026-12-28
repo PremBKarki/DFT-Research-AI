@@ -76,6 +76,19 @@ def test_magnetic_page_and_agent(database, claude):
     assert facts["comparison"][1]["relative_mev_per_fu"] == pytest.approx(50)
 
 
+def test_magnetic_comparison_names_the_file_with_a_problem(database):
+    for name in ("good", "broken"):
+        (_folder(database, name) / "OUTCAR").write_text(OUTCAR.format(
+            first="0.900", second="0.900", total="2.0", energy="-40.0", encut="520.0"))
+    file = database.parent / "calculations" / "broken" / "OUTCAR"
+    file.write_text(file.read_text().split(" magnetization (x)")[0])
+    app = _open("magnetic")
+    app.multiselect[0].set_value(["broken", "good"]).run()
+    app = _press(app, "Compare")
+    assert not app.exception
+    assert any(item.value.startswith("broken: ") for item in app.error)
+
+
 def test_mechanical_page_with_typed_matrix():
     app = _open("mechanical")
     app.radio[0].set_value("Typed matrix").run()

@@ -20,8 +20,11 @@ class _Handler(BaseHTTPRequestHandler):
     def _send(self, *parts, status=200):
         self.send_response(status)
         self.end_headers()
-        for part in parts:
-            self.wfile.write(json.dumps(part).encode() + b"\n")
+        try:
+            for part in parts:
+                self.wfile.write(json.dumps(part).encode() + b"\n")
+        except ConnectionError:
+            pass  # the app stopped reading on purpose
 
     def do_GET(self):
         self._send({"models": [{"name": name} for name in self.server.models]})
@@ -41,12 +44,15 @@ class _Handler(BaseHTTPRequestHandler):
             return
         question = body["messages"][-1]["content"]
         text = json.dumps(PAPER) if "format" in body else "The gap is 1.8 eV."
+        if "answer" in body.get("format", {}).get("properties", {}):
+            text = self.server.direct
         end = {"message": {"content": ""}, "done": True, "prompt_eval_count": 9, "eval_count": 5,
                "done_reason": "length" if question == "long" else "stop"}
         if question == "error":
             end = {"error": "out of memory"}
         middle = {"message": {"content": text}, "done": False}
-        parts = [{"message": {"content": text}} for text in self.server.thinking]
+        thinking = [] if "format" in body else self.server.thinking
+        parts = [{"message": {"content": text}} for text in thinking]
         if question == "only thinking":
             self._send(*parts, end)
             return
@@ -90,6 +96,21 @@ def test_thinking_is_not_part_of_the_answer(ollama):
     assert _ask("Gap?") == ["The gap is 1.8 eV.", Completion("qwen3:4b", 9, 5, truncated=False)]
     with pytest.raises(LLMError, match="did not reach an answer"):
         _ask("only thinking")
+
+
+def test_endless_thinking_is_stopped_and_answered_directly(ollama, monkeypatch):
+    monkeypatch.setattr("core.ollama.MAX_THINKING", 3)
+    ollama.capabilities.append("thinking")
+    ollama.thinking = ["Wait, ", "or ", "maybe ", "not? "]
+    ollama.direct = r'{"answer": "Test \\frac{1}{2} and \text{FM}."}'
+    text, info = _ask("Gap?")
+    assert text == r"Test \frac{1}{2} and \text{FM}." and isinstance(info, Completion)
+    assert ["format" in request for request in ollama.requests] == [False, True]
+    ollama.direct = '{"answer": " "}'
+    with pytest.raises(LLMError, match="did not reach an answer"):
+        _ask("Gap?")
+    ollama.thinking = ["Short.", "</think>", "Yes."]  # finished in time: kept as it is
+    assert "".join(_ask("Gap?")[:-1]) == "Yes.The gap is 1.8 eV."
 
 
 def test_paper_is_extracted_and_checked(ollama):

@@ -175,6 +175,27 @@ def test_compare_configurations(tmp_path):
         magnetic_analysis.compare({"FM": fm})
 
 
+def test_run_without_spin_is_the_nonmagnetic_reference(tmp_path):
+    fm = outcar(tmp_path / "fm")
+    text = (tmp_path / "fm" / "OUTCAR").read_text().split(" magnetization (x)")[0]
+    (tmp_path / "nm").mkdir()
+    (tmp_path / "nm" / "OUTCAR").write_text(
+        text.replace("magnetization       2.0000000", "")
+        .replace("-40.0", "-39.8")
+        .replace("ISPIN  =      2", "ISPIN  =      1"))
+    with pytest.raises(ValueError, match="no atomic moments"):
+        magnetic_analysis.read_moments(tmp_path / "nm")
+    nm = magnetic_analysis.read_moments(tmp_path / "nm", allow_no_spin=True)
+    rows, findings = magnetic_analysis.compare({"NM": nm, "FM": fm})
+    assert [(r["calculation"], r["moment_per_fu"]) for r in rows] == [("FM", 1.0), ("NM", 0.0)]
+    assert rows[1]["relative_mev_per_fu"] == pytest.approx(100)
+    assert rows[1]["pattern"].startswith("Non-magnetic") and "NM" in levels(findings, "good")
+    # Moments that were calculated but not written stay an error.
+    (tmp_path / "nm" / "OUTCAR").write_text(text)
+    with pytest.raises(ValueError, match="no atomic moments"):
+        magnetic_analysis.read_moments(tmp_path / "nm", allow_no_spin=True)
+
+
 # Elastic constants ---------------------------------------------------------------------
 
 
