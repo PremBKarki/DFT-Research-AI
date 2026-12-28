@@ -8,6 +8,7 @@ import warnings
 from collections import defaultdict
 from dataclasses import dataclass
 
+ENOUGH_VACUUM = 15.0  # angstrom; the usual choice for a layer
 VACUUM_GAP = 8.0  # angstrom without atoms along c, above which a cell is called a slab
 
 
@@ -101,6 +102,15 @@ def layer(structure) -> tuple[float | None, float | None]:
         following - current for current, following in zip(z, [*z[1:], z[0] + 1], strict=True)
     )
     return (height - gap, gap) if gap > VACUUM_GAP else (None, None)
+
+
+def vacuum_verdict(vacuum: float) -> str:
+    """Say whether the vacuum of a slab is enough to separate it from its copies."""
+    if vacuum >= ENOUGH_VACUUM:
+        return (f"The vacuum of {vacuum:.1f} Å reaches the usual {ENOUGH_VACUUM:.0f} Å, so it is "
+                "normally large enough. Confirm it with a convergence test.")
+    return (f"The vacuum of {vacuum:.1f} Å is below the usual {ENOUGH_VACUUM:.0f} Å, so it may be too "
+            "small. Increase it, or show with a convergence test that the result does not change.")
 
 
 def neighbours(structure, tolerance: float = 1.15) -> list[dict]:

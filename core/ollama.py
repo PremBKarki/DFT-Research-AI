@@ -17,6 +17,7 @@ from core.llm import Completion, LLMError
 log = logging.getLogger("dft.llm")
 
 MAX_ANSWER = 2048  # tokens
+MAX_THINKING = 2048  # tokens; some models think in words before they answer
 CONTEXTS = (8192, 16384)  # tokens of question and answer; more needs too much memory
 _CHARACTERS = 2.5  # per token, a careful guess for text with many numbers
 # A laptop can need minutes before the first word, also because it answers one request at a time.
@@ -60,7 +61,10 @@ class OllamaProvider:
     def _chat(self, system: str, messages: list[dict], **extra) -> Iterator[str | Completion]:
         # Ollama would silently cut a text that is too long, and the answer would be wrong.
         letters = len(system) + sum(len(message["content"]) for message in messages)
-        needed = letters / _CHARACTERS + MAX_ANSWER
+        # A form (format) makes the model answer directly, without thinking.
+        thinks = "format" not in extra and self._thinks()
+        limit = MAX_ANSWER + (MAX_THINKING if thinks else 0)
+        needed = letters / _CHARACTERS + limit
         context = next((size for size in CONTEXTS if needed <= size), None)
         if context is None:
             raise LLMError("This text is too long for the free AI on this computer. Use less data "
@@ -68,19 +72,36 @@ class OllamaProvider:
         body = {
             "model": self._model,
             "messages": [{"role": "system", "content": system}, *messages],
-            "think": False,  # thinking first would take many minutes without a graphics card
-            "options": {"num_ctx": context, "num_predict": MAX_ANSWER, "temperature": 0.2},
+            "think": False,  # shorter, but qwen3:4b still thinks and ends that part with </think>
+            "options": {"num_ctx": context, "num_predict": limit, "temperature": 0.2},
             **extra,
         }
         last: dict = {}
+        hidden = "" if thinks else None  # text that may be thinking; None once the answer began
         for part in self._lines("/api/chat", body):
-            if text := (part.get("message") or {}).get("content"):
+            text = (part.get("message") or {}).get("content") or ""
+            if hidden is not None:
+                hidden += text
+                _, end, text = hidden.partition("</think>")
+                text = text.lstrip()
+                if end and text:
+                    hidden = None
+            if text:
                 yield text
             last = part
         if not last.get("done"):
             raise LLMError("The free AI stopped before the end of its answer. Please try again.")
+        if hidden is not None:  # no answer after the thinking, or no thinking at all
+            if last.get("done_reason") == "length" or "</think>" in hidden:
+                raise LLMError("The free AI did not reach an answer. Ask a shorter or simpler "
+                               "question, or try again.")
+            yield hidden
         yield Completion(self._model, last.get("prompt_eval_count", 0), last.get("eval_count", 0),
                          truncated=last.get("done_reason") == "length")
+
+    def _thinks(self) -> bool:
+        with self._request("POST", "/api/show", {"model": self._model}) as response:
+            return "thinking" in json.loads(response.read()).get("capabilities", [])
 
     def _lines(self, path: str, body: dict) -> Iterator[dict]:
         with self._request("POST", path, body) as response:

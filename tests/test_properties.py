@@ -186,6 +186,11 @@ def cubic(c11, c12, c44):
     return c
 
 
+def test_pugh_verdict():
+    assert "ductile" in elastic.ductility(2.92)
+    assert "brittle" in elastic.ductility(1.2) and "not above" in elastic.ductility(1.75)
+
+
 def test_cubic_moduli():
     values = elastic.moduli(cubic(165.7, 63.9, 79.6))  # silicon, experiment
     assert values["bulk_hill"] == pytest.approx((165.7 + 2 * 63.9) / 3)

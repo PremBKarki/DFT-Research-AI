@@ -13,6 +13,7 @@ from tools.findings import Finding, good, problem, warning
 
 _VASP_ORDER = [0, 1, 2, 4, 5, 3]  # VASP prints xx, yy, zz, xy, yz, zx
 _FLOAT = re.compile(r"[-+]?\d+\.\d+")
+PUGH_LIMIT = 1.75  # bulk / shear modulus; higher means ductile
 SYSTEMS = (
     "cubic", "hexagonal", "trigonal", "tetragonal", "orthorhombic", "monoclinic", "triclinic"
 )
@@ -108,6 +109,13 @@ def moduli(c: np.ndarray) -> dict:
         "pugh_ratio": bulk / shear,
         "universal_anisotropy": 5 * shear_v / shear_r + bulk_v / bulk_r - 6,
     }
+
+
+def ductility(pugh_ratio: float) -> str:
+    """The verdict of Pugh's criterion in words."""
+    side, verdict = ("above", "ductile") if pugh_ratio > PUGH_LIMIT else ("not above", "brittle")
+    return (f"Bulk / shear = {pugh_ratio:.3f} is {side} {PUGH_LIMIT}, so Pugh's criterion "
+            f"predicts {verdict} behaviour. This is an empirical guide, not proof.")
 
 
 def conditions(c: np.ndarray, system: str) -> list[tuple[str, bool]]:

@@ -58,6 +58,7 @@ def render() -> None:
     st.dataframe([{"Property": p, "Value": v} for p, v in rows], hide_index=True)
     if s.vacuum is not None:
         st.caption("Volume includes the vacuum, so it is not a property of the material.")
+        st.caption(analyzer.vacuum_verdict(s.vacuum))
 
     st.subheader("Neighbour distances")
     number = st.column_config.NumberColumn
@@ -83,6 +84,7 @@ def render() -> None:
         "structure_agent",
         {"file": name, "cell": cell, "symmetry_tolerance_angstrom": symprec,
          "summary": asdict(summary), "neighbours": pairs,
+         "vacuum_verdict": None if s.vacuum is None else analyzer.vacuum_verdict(s.vacuum),
          "units": "lengths angstrom, angles degrees, volume cubic angstrom, density g/cm3"},
         "What is notable about this structure?",
     )

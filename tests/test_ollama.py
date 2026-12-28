@@ -28,6 +28,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/show" and body["model"] in self.server.models:
+            self._send({"capabilities": self.server.capabilities})
+            return
         self.server.requests.append(body)
         if self.path == "/api/pull":
             self.server.models.append(body["model"])
@@ -43,13 +46,18 @@ class _Handler(BaseHTTPRequestHandler):
         if question == "error":
             end = {"error": "out of memory"}
         middle = {"message": {"content": text}, "done": False}
-        self._send(*([middle] if question == "disconnect" else [middle, end]))
+        parts = [{"message": {"content": text}} for text in self.server.thinking]
+        if question == "only thinking":
+            self._send(*parts, end)
+            return
+        self._send(*parts, *([middle] if question == "disconnect" else [middle, end]))
 
 
 @pytest.fixture
 def ollama(monkeypatch):
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     server.requests, server.models = [], ["qwen3:4b"]
+    server.capabilities, server.thinking = ["completion"], []
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("LLM_PROVIDER", "ollama")
     monkeypatch.setenv("OLLAMA_MODEL", "qwen3:4b")
@@ -72,6 +80,16 @@ def test_answer_without_a_key(ollama):
     assert ollama.requests[0]["messages"][0] == {"role": "system", "content": "Be brief."}
     assert _ask("long")[-1].truncated
     assert "1.8 eV" in electronic_agent.respond(_provider(), "{}", "Gap?")
+
+
+def test_thinking_is_not_part_of_the_answer(ollama):
+    # The real qwen3:4b writes its thinking into the answer, also with "think": False.
+    ollama.capabilities.append("thinking")
+    assert _ask("Gap?")[0] == "The gap is 1.8 eV."  # a model that answers directly
+    ollama.thinking = ["Okay, 1.7 or", " 1.9?\n</th", "ink>\n", "\n"]
+    assert _ask("Gap?") == ["The gap is 1.8 eV.", Completion("qwen3:4b", 9, 5, truncated=False)]
+    with pytest.raises(LLMError, match="did not reach an answer"):
+        _ask("only thinking")
 
 
 def test_paper_is_extracted_and_checked(ollama):

@@ -85,6 +85,11 @@ def test_cells():
         structure_analyzer.transform(NACL, "supercell", (10, 10, 10))
 
 
+def test_vacuum_verdict():
+    assert "too small" in structure_analyzer.vacuum_verdict(9.0)
+    assert "large enough" in structure_analyzer.vacuum_verdict(15.0)
+
+
 def test_slab_thickness_does_not_depend_on_its_position():
     for shift in (0, 0.2, 0.5, 0.97):
         moved = SLAB.copy()

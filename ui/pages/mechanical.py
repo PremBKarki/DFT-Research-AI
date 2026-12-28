@@ -118,12 +118,15 @@ def _bulk(name, files, matrix, system) -> None:
         show_values([(label, values[k], unit, 2 if unit else 3) for k, (label, unit) in
                      BULK.items()])
         st.caption("Averages (Hill) for a material made of many randomly oriented grains.")
+        verdict = elastic.ductility(values["pugh_ratio"])
+        st.caption(verdict)
         show_method(
             "Hill averages: $K = (K_V + K_R)/2$ and $G = (G_V + G_R)/2$. "
             "$E = 9KG/(3K+G)$, $\\nu = (3K-2G)/(2(3K+G))$, "
             "$A^U = 5G_V/G_R + K_V/K_R - 6$."
         )
-        finish("mechanical_agent", "moduli", {**facts, "moduli_GPa_and_ratios": values},
+        finish("mechanical_agent", "moduli",
+               {**facts, "moduli_GPa_and_ratios": values, "ductility_verdict": verdict},
                "Is this material stiff, ductile or brittle?")
 
 
