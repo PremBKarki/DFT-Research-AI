@@ -170,6 +170,24 @@ def test_qe_input_has_one_species_for_each_spin(setup):
     assert "crystal_b" in files["03_bands/pw.in"] and "tetrahedra" in files["04_dos/pw.in"]
 
 
+def test_qe_package_names_the_settings_it_does_not_copy(setup):
+    assert job_setup.qe_notes(setup) == []
+    setup.other = {"IVDW": "12", "GGA": "PE", "LHFCALC": ".FALSE.", "NUPDOWN": "-1"}
+    assert job_setup.qe_notes(setup) == []
+    text = job_setup.qe_package(setup, ["scf"])["01_scf/pw.in"]
+    # VASP has no three-body terms; Quantum ESPRESSO adds them unless told otherwise.
+    assert "dftd3_version = 4" in text and "dftd3_threebody = .false." in text
+    setup.other = {"IVDW": "20", "GGA": "PS", "LHFCALC": ".TRUE.", "METAGGA": "R2SCAN",
+                   "LUSE_VDW": ".TRUE.", "NELECT": "31", "NUPDOWN": "2"}
+    setup.moments = [0, 0, 0]
+    notes = " ".join(job_setup.qe_notes(setup))
+    for part in ("IVDW = 20", "GGA = PS", "hybrid", "R2SCAN", "vdW-DF", "NELECT = 31", "NUPDOWN = 2",
+                 "no magnetism"):
+        assert part in notes
+    files = job_setup.qe_package(setup, ["scf"])
+    assert "vdw_corr" not in files["01_scf/pw.in"] and "NOTE: NELECT = 31" in files["README.txt"]
+
+
 def test_zip_is_ready_for_linux():
     data = job_setup.to_zip("Sc2N_vasp", {"run.sh": "a\r\nb\n", "POSCAR": "x"})
     with zipfile.ZipFile(io.BytesIO(data)) as archive:

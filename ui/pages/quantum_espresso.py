@@ -90,6 +90,10 @@ def _prepare() -> None:
     spacing = left.number_input("K-point spacing (1/Å)", 0.05, 1.0, 0.2, 0.01)
     metal = right.checkbox("Metal", value=True, help="Adds smearing")
     spin = right.checkbox("Spin-polarized")
-    text = qe_reader.make_input(structure, kind, int(cutoff), spacing, spin, metal)
+    try:
+        text = qe_reader.make_input(structure, kind, int(cutoff), spacing, spin, metal)
+    except ValueError as error:
+        st.error(str(error))
+        return
     st.code(text, language=None)
     st.download_button("Download input", text, "pw.in")

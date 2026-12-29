@@ -259,6 +259,44 @@ def test_qe_problems():
         qe_reader.read_output("something else")
 
 
+@pytest.mark.parametrize("ending, relaxed", [
+    ("bfgs converged in   9 scf cycles and   8 bfgs steps\n\n", True),
+    ("bfgs failed after   9 scf cycles and   8 bfgs steps, convergence not achieved\n\n", False),
+    ("The maximum number of steps has been reached.\n\n", False),
+])
+def test_qe_failed_relaxation_is_not_called_converged(ending, relaxed):
+    # Texts of terminate_bfgs in Modules/bfgs_module.f90, which ends all three in the same way.
+    run = qe_reader.read_output(f"{QE}     BFGS Geometry Optimization\n     {ending}"
+                                "     End of BFGS Geometry Optimization\n JOB DONE.\n")
+    assert run.relaxed is relaxed
+
+
+def test_qe_spin_input_is_accepted_without_metal():
+    # pw.x: "fixed occupations and lsda need tot_magnetization"
+    text = qe_reader.make_input(SLAB, "scf", 60, 0.2, True, False)
+    assert "occupations = 'smearing'" in text and "smearing = 'gauss'" in text
+    assert "starting_magnetization(1) = 0.2" in text
+    assert "occupations" not in qe_reader.make_input(SLAB, "scf", 60, 0.2, False, False)
+
+
+def test_qe_layer_is_turned_to_z_and_must_fit():
+    turn = numpy.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]])  # c along another axis
+    lattice = SLAB.lattice.matrix
+    turned = Structure(lattice @ turn, SLAB.species, SLAB.frac_coords)
+    cell = qe_reader.cell_vectors(turned)
+    assert numpy.allclose(cell[:2, 2], 0) and numpy.allclose(cell[2, :2], 0) and cell[2, 2] > 0
+    assert numpy.allclose(cell @ cell.T, lattice @ lattice.T)  # same lengths and angles
+    assert numpy.array_equal(qe_reader.cell_vectors(SLAB), lattice)
+    tilted = lattice.copy()
+    tilted[2, 0] += 3
+    with pytest.raises(ValueError, match="right angles"):
+        qe_reader.cell_vectors(Structure(tilted, SLAB.species, SLAB.frac_coords))
+    thick = Structure([[3, 0, 0], [0, 3, 0], [0, 0, 30]], ["Sc"] * 9,
+                      [[0, 0, z / 15] for z in range(9)])
+    with pytest.raises(ValueError, match="more vacuum than layer"):
+        qe_reader.make_input(thick, "scf", 60, 0.2, False, True)
+
+
 def test_qe_input_centres_the_slab():
     moved = SLAB.copy()
     moved.translate_sites([0, 1, 2], [0, 0, 0.4])

@@ -35,6 +35,9 @@ def render(code: str) -> None:
         return
     if vasp:
         _check(setup, package)
+    else:
+        for note in job_setup.qe_notes(setup):
+            st.warning(note)
     st.subheader("Files")
     path = st.selectbox("Show", list(package), key=f"{key}_show")
     st.code(package[path], language="bash" if path.endswith(".sh") else None)

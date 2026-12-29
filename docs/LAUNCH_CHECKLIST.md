@@ -38,11 +38,22 @@ public demo with example files and AI switched off, and for the source code unde
 - The stiffness of crystals that are not cubic was called bulk modulus.
 - Structure Analysis stopped with an error in new installations and in the online demo.
 
+After version 1.0.0, the preparation of Quantum ESPRESSO files was compared with the manual and the source
+of `pw.x`, `dos.x` and `projwfc.x` (29 December 2026). Corrected:
+
+- A failed relaxation was called converged, because `pw.x` also prints "End of BFGS" after a failure.
+- The template for a spin-polarized material that is not a metal was refused by `pw.x`.
+- The template started with zero moments, which gives no magnetism.
+- DFT-D3 had three-body terms, which VASP does not have.
+- A layer thicker than its vacuum, or not in the xy plane, was accepted, although the 2D cut-off is then wrong.
+- Settings of the VASP run that are not copied (hybrid, charge and others) were left out without a word.
+
 ## Not checked, or known limits
 
 - **No comparison of complete VASP or Quantum ESPRESSO runs with published results.** The reference
   tests check the analysis, not a calculation. `run.sh` was tested with stand-in programs only.
-- The preparation of Quantum ESPRESSO files was not reviewed against its manual.
+- The prepared Quantum ESPRESSO files were compared with the manual and the source, but never run with the
+  real program.
 - There is no accepted Hubbard U for Sc in MXenes. Papers often use 3 eV. Show results for several values.
 - **AI answers can be wrong.** On six basic questions the free model `qwen3:4b` was right twice, wrong three
   times and once gave no answer. With checked facts, which the app now adds, all six main statements were

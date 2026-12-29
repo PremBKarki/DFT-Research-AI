@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tools.energies import _grid
-from tools.qe_reader import _centre_shift
+from tools.qe_reader import _centre_shift, cell_vectors
 from tools.structure_analyzer import StructureError, kpoint_grid, layer, read_structure, to_poscar
 from tools.vasp_inputs import _read_incar, band_path, make_band_kpoints, mixing
 
@@ -449,6 +449,35 @@ def qe_package(setup: Setup, steps: list[str]) -> dict[str, str]:
     return files
 
 
+def qe_notes(setup: Setup) -> list[str]:
+    """Say which settings of the VASP run are not in the files for Quantum ESPRESSO."""
+    def value(tag: str) -> str:
+        return setup.other.get(tag, "").strip(". ").upper()
+
+    notes = []
+    if value("LHFCALC").startswith("T"):
+        notes.append("The VASP run uses a hybrid functional. These files do not.")
+    if value("METAGGA") not in ("", "NONE", "--"):
+        notes.append(f"The VASP run uses the meta-GGA {value('METAGGA')}. These files do not set it.")
+    if value("LUSE_VDW").startswith("T"):
+        notes.append("The VASP run uses a vdW-DF functional. These files do not.")
+    if value("GGA") not in ("", "PE", "--"):
+        notes.append(f"The VASP run has GGA = {value('GGA')}. In Quantum ESPRESSO the pseudopotentials "
+                     "decide the functional: choose files made for the same one.")
+    if value("IVDW") not in ("", "0", "11", "12"):
+        notes.append(f"The van der Waals correction IVDW = {value('IVDW')} is not copied. "
+                     "Only 11 and 12 (DFT-D3) are.")
+    if value("NELECT"):
+        notes.append(f"NELECT = {value('NELECT')} is not copied: the cell is neutral here. For a charged "
+                     "cell, set tot_charge in every pw.in.")
+    if value("NUPDOWN") not in ("", "-1"):
+        notes.append(f"NUPDOWN = {value('NUPDOWN')} is not copied. To fix the moment, replace "
+                     "starting_magnetization by tot_magnetization in every pw.in.")
+    if setup.moments is not None and not any(setup.moments):
+        notes.append("All starting moments are zero, so Quantum ESPRESSO will find no magnetism.")
+    return notes
+
+
 def _species(setup: Setup) -> tuple[list[str], dict[str, tuple[str, float]]]:
     """Name one species for each element and starting moment, e.g. Sc1 (up) and Sc2 (down)."""
     moments = setup.moments or [0.0] * len(setup.structure)
@@ -500,7 +529,8 @@ def _pw_input(setup: Setup, step: str) -> str:
     if slab:
         lines.append("  assume_isolated = '2D'")
     if setup.other.get("IVDW", "0").strip() in ("11", "12"):
-        lines += ["  vdw_corr = 'dft-d3'", f"  dftd3_version = {3 if setup.other['IVDW'].strip() == '11' else 4}"]
+        lines += ["  vdw_corr = 'dft-d3'", f"  dftd3_version = {3 if setup.other['IVDW'].strip() == '11' else 4}",
+                  "  dftd3_threebody = .false.  ! VASP has only the pair terms"]
     lines += ["/", "&ELECTRONS", "  conv_thr = 1.0d-9", "  mixing_beta = 0.3", "  electron_maxstep = 200", "/"]
     if step == "relax":
         lines += ["&IONS", "/", "&CELL", "  press_conv_thr = 0.1"]
@@ -525,7 +555,7 @@ def _pw_input(setup: Setup, step: str) -> str:
                   "  " + " ".join(str(n * factor if n > 1 else n) for n in setup.grid) + " 0 0 0"]
     # The structure stays last: run.sh replaces it by the relaxed one.
     lines.append("CELL_PARAMETERS angstrom")
-    lines += ["  " + " ".join(f"{x:.10f}" for x in row) for row in structure.lattice.matrix]
+    lines += ["  " + " ".join(f"{x:.10f}" for x in row) for row in cell_vectors(structure)]
     lines.append("ATOMIC_POSITIONS crystal")
     shift = _centre_shift(structure) if slab else 0.0
     for site, name in zip(structure, atoms, strict=True):
@@ -628,6 +658,8 @@ def _qe_readme(setup: Setup, names: dict[str, str]) -> str:
 U: the HUBBARD card needs Quantum ESPRESSO 7.1 or newer. A U value depends on the program, because the
 projections differ: the value used in VASP is only a starting point here.
 """ if setup.hubbard else "")
+    notes = "".join(f"\nNOTE: {note}" for note in qe_notes(setup))
+    notes = f"{notes}\n" if notes else ""
     return f"""Quantum ESPRESSO package for {setup.structure.composition.reduced_formula}
 
 Steps
@@ -639,7 +671,7 @@ Steps
 3. Set ecutwfc and ecutrho in every pw.in to the values advised for these files.
 4. Check MPI in run.sh and the lines for your job system. Test the convergence.
 5. Start: bash run.sh{_submit(setup)}
-{hubbard}
+{hubbard}{notes}
 run.sh stops at the first step that fails or does not converge. Start it again to continue: finished
 steps are not repeated and no output is overwritten.
 
