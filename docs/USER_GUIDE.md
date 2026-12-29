@@ -79,6 +79,9 @@ its fields by hand. Turn on **Read answers aloud** to hear the result.
 | `interface of GaN (001) and AlN (001)` | Film on a substrate in the smallest common cell, with the strain |
 | `VASP inputs for ScN` | INCAR, KPOINTS and POSCAR; add more files for many materials at once |
 | `stiffest material with Si and O`, `materials with Ga and N and band gap above 1` | Table from JARVIS-DFT |
+| `materials with band gap above 9` | All of OQMD; without elements, this works for band gap, formation energy and hull distance |
+| `compare band gaps of BN, AlN, GaN and InN` | One value for each material, all from JARVIS-DFT |
+| `XRD of JVASP-1002` | Any tool with exactly this entry of JARVIS-DFT |
 | `highest MBJ band gap with Ga and N` | The same with band gaps of the functional MBJ, usually closer to experiment |
 | `phase diagram of nickel and aluminum`, `phase diagram of Ti, Al and N` | Stable compounds of two or three elements (Materials Project) |
 | `GaN, 2x2x1 supercell, remove one Ga, then XRD` | Several steps: each one uses the result of the step before |
@@ -108,6 +111,11 @@ its fields by hand. Turn on **Read answers aloud** to hear the result.
 - Slabs, interfaces and defects are unrelaxed starting structures. Test the size of the cell, and for
   interfaces several distances and sideways positions.
 - The property search reads at most 200 entries and tells you if there are more.
+- Bulk modulus and most other properties need at least one element, because no database here can search them in all
+  its materials. For band gaps without elements, only entries up to 0.1 eV/atom above the hull are searched.
+- A comparison shows the bulk entry closest to the hull for each formula, with its space group. This can be another
+  phase than the usual one: in JARVIS-DFT, rock salt is not the lowest phase of MgO. To choose another phase, use its JARVIS ID.
+- Band structures, optimisation and predictions are refused with a message; the app does not calculate them.
 - The app has no machine-learning predictions and no analysis of microscope images.
 
 ## Check references

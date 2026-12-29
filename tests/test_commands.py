@@ -134,7 +134,8 @@ def test_searches_in_commands():
 @pytest.mark.parametrize("text, message", [
     ("", "Write or say"), ("xrd of salt", "capital letters"), ("XRD of iron oxide", "iron oxide"),
     ("interface of GaN", "two crystals"), ("phase diagram of Ni", "two or three elements"),
-    ("convert 5 apples to pears", "two units"), ("papers", "topic"), ("materials with band gap above 2", "elements"),
+    ("convert 5 apples to pears", "two units"), ("papers", "topic"), ("materials with bulk modulus above 200", "at least one of the elements"),
+    ("widest band gap of all materials", "give a limit"), ("compare JVASP-30 and JVASP-1002", "one JARVIS ID"),
 ])
 def test_unclear_commands_are_explained(text, message):
     with pytest.raises(ValueError, match=message):

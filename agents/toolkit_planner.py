@@ -33,6 +33,7 @@ These are all forms of commands; copy them and change only formulas, elements, n
 - Cu, surface (1 1 1), then VASP inputs
 - materials with Ga and N and band gap above 1
 - highest bulk modulus with Si and O
+- compare band gaps of GaN and AlN
 - phase diagram of Ni and Al
 - phase diagram of Ti, Al and N
 - papers about ScN monolayers
@@ -49,7 +50,8 @@ Rules:
 - Use as few commands as possible. Never write the same command twice.
 - Steps that change a crystal in turn belong in one command, separated by commas.
 - Make the supercell before a vacancy or a replacement. Cut a surface before both.
-- To compare two materials, write one command for each.
+- To compare one property of several materials, write one "compare" command. For patterns or structures, \
+write one command for each material.
 - Write chemical formulas, not names. If the material is not clear, use a search or give no command.
 - The app cannot do molecular dynamics, phonons or predictions by machine learning. For these, and for \
 anything that is not science of materials, the list of commands is empty.

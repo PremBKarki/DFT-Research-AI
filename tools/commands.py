@@ -1,7 +1,7 @@
 """Read a typed or spoken command such as "surface of copper one one one". No AI is used."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from tools import steps, units
 from tools.materials_database import _ELEMENTS, reduced_formula
@@ -18,11 +18,12 @@ INTERFACE = "Interface of two crystals"
 INPUTS = "VASP inputs"
 STEPS = "Several steps"
 FIND = "Find materials"
+COMPARE = "Compare materials"
 HULL = "Phase diagram"
 PAPERS = "Papers"
 UNITS = "Convert units"
 CRYSTAL_TOOLS = (DATABASE, VIEW, XRD, MATCH, RDF, DEFECT, SURFACE, INTERFACE, INPUTS, STEPS)
-FREE_TOOLS = (FIND, HULL, PAPERS, UNITS)  # these need no crystal
+FREE_TOOLS = (FIND, COMPARE, HULL, PAPERS, UNITS)  # these need no crystal
 TOOLS = CRYSTAL_TOOLS + FREE_TOOLS
 
 # The first tool with a matching word is chosen. Several words that build or examine become steps.
@@ -53,11 +54,15 @@ _PROPERTIES = (
     (MOMENT, r"magnet\w*|moments?"),
     (FORMATION, r"formation"),
     (EXFOLIATION, r"exfoliat\w*"),
-    (CRITICAL, r"superconduct\w*|critical temperature|tc"),
+    (CRITICAL, r"superconduct\w*|critical temperature|tc(?:_supercon)?"),
     (ABOVE_HULL, r"(?:most|least) stable|stability|hull"),
     (BAND_GAP, r"band ?gaps?|gaps?|insulators?|semiconductors?"),
 )
 PROPERTIES = tuple(name for name, _ in _PROPERTIES)
+# OQMD can filter these itself, so they can be searched without naming elements.
+WITHOUT_ELEMENTS = (BAND_GAP, FORMATION, ABOVE_HULL)
+_NOT_IN_DATABASE_TOOL = (BULK, SHEAR, DENSITY, MOMENT, EXFOLIATION, CRITICAL)
+MAX_COMPARED = 8
 _HIGH = (r"highest|largest|biggest|max|maximum|greatest|widest|stiffest|densest|heaviest|strongest|"
          r"least stable")
 _LOW = r"lowest|smallest|min|minimum|softest|lightest|narrowest|most stable"
@@ -123,6 +128,11 @@ _NOT_FORMULAS = {"CIF", "SOC", "OK", "PBS"}
 _ENGLISH = {"tin", "gap", "inn", "alas"}
 _PUNCTUATION = ".,;:?!\"'"
 _NOT_HERE = r"molecular dynamics|phonons?|anneal\w*|melt\w*"
+# Without this, "band structure of Si" would show database values as if they were the answer.
+_CALCULATIONS = (r"band ?structures?|density of states|dos|optimi[sz](?:e|es|ing|ations?)|single-point|predict\w*|"
+                 r"alignn(?:-ff)?|slakonet|diffractgpt")
+_OTHER_WORK = r"microscop\w*|s?tem|hrtem|proteins?"
+_ENTRY = re.compile(r"\bJ\s?VASP[\s_-]*(\d+)\b", re.IGNORECASE)
 _NUMBER = r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
 
 
@@ -143,15 +153,37 @@ class Command:
     highest_first: bool = True
     value: float | None = None
     units: tuple[str, str] | None = None
+    entry: str | None = None  # a JARVIS ID in the command, e.g. JVASP-1002
 
     @property
     def formula(self) -> str:
         return self.formulas[0]
 
 
-def read(text: str, spoken: bool = False) -> Command:
-    """Find the tool, the formulas and the settings. Raises ValueError with an explanation."""
+def is_entry(name: str) -> bool:
+    return re.fullmatch(r"JVASP-\d+", name) is not None
+
+
+def read(text: str, spoken: bool = False, entry_formula: str = "") -> Command:
+    """Find the tool, the formulas and the settings. Raises ValueError with an explanation.
+
+    The formula of a JARVIS ID is only known to the database. Without `entry_formula`, the ID stands
+    in its place and the other settings are not read yet.
+    """
     text = " ".join(text.split())
+    if entries := list(dict.fromkeys(f"JVASP-{int(number)}" for number in _ENTRY.findall(text))):
+        if len(entries) > 1:
+            raise ValueError("Write only one JARVIS ID in a command, or enter several under \"Compare materials\".")
+        if not entry_formula:
+            tool = next((t for t, words in _WORDS if _has(words, _ENTRY.sub(" ", text))), DATABASE)
+            return Command(tool, text, (entries[0],), entry=entries[0])
+        # "In" at the start of a sentence would not be read as indium.
+        text = _ENTRY.sub(lambda found: entry_formula if found.start() else f"crystal {entry_formula}", text)
+        command = read(text, spoken)
+        if command.tool == COMPARE:  # this entry, not the most stable one of its formula
+            command = replace(command, formulas=tuple(
+                entries[0] if f == entry_formula else f for f in command.formulas))
+        return replace(command, entry=entries[0])
     if not text:
         raise ValueError("Write or say a command, for example: XRD of NaCl.")
     if units_wanted := _units(text):
@@ -164,7 +196,12 @@ def read(text: str, spoken: bool = False) -> Command:
         raise ValueError("Write a number and two units, for example: convert 5 eV to kJ/mol.")
     if tool == PAPERS:
         return Command(tool, _topic(text))
-    if tool in (DATABASE, VIEW) and (wanted := _search(text)):
+    if tool != INPUTS:  # input files for these calculations are possible
+        _check_calculation(text)
+    compounds = _different([f for f in _formulas(text) if len(_elements([f])) > 1])
+    if tool in (DATABASE, VIEW) and len(compounds) < 2 and (wanted := _search(text)):
+        if _repeats(text)[1]:
+            raise ValueError("Find the material first. Then use its formula, for example: 2x2x1 supercell of GaN.")
         return wanted
     if tool in CRYSTAL_TOOLS:
         check_possible(text)
@@ -200,12 +237,29 @@ def read(text: str, spoken: bool = False) -> Command:
     if tool == INTERFACE:
         if len(formulas) < 2:
             raise ValueError("An interface needs two crystals, for example: interface of GaN and AlN.")
+        if len(_different(formulas)) > 2:
+            raise ValueError(f"An interface has two crystals, but the command names {_listed(_different(formulas))}.")
         return Command(tool, text, tuple(formulas[:2]), planes[:2])
     element = replacement = None
     if tool != INTERFACE:
         _unclear_name(original)  # else the crystal of "O vacancy in iron oxide" would be oxygen
     if tool == DEFECT:
         element, replacement, formulas = _defect(text, formulas)
+    elif tool == DATABASE:
+        # In "O in TiO2", O is not a crystal of its own.
+        inside = re.findall(r"\b([A-Z][a-z]?)\s+in\s+(?=[A-Z])", text)
+        crystals = _different([f for f in formulas if f not in inside]) or formulas[-1:]
+        quantity = _quantity(text)
+        if len(crystals) > MAX_COMPARED:
+            raise ValueError(f"At most {MAX_COMPARED} materials can be compared in one command.")
+        if len(crystals) > 1 or quantity in _NOT_IN_DATABASE_TOOL:
+            return Command(COMPARE, text, tuple(crystals), quantity=quantity or BAND_GAP)
+    else:
+        parts = _elements(formulas[-1:])
+        crystals = _different([f for f in formulas if f not in parts or f == formulas[-1]])
+        if len(crystals) > 1:
+            raise ValueError(f"\"{tool}\" works on one crystal, but the command names {_listed(crystals)}. "
+                             "Write one command for each.")
     # The last formula is the crystal, as in "oxygen vacancy in TiO2".
     return Command(tool, text, (formulas[-1],), planes[:1], repeats, element, replacement)
 
@@ -215,6 +269,27 @@ def check_possible(text: str) -> None:
     other = re.search(rf"\b(?:{_NOT_HERE})\b", text, re.IGNORECASE)
     if other and not _has(r"papers?|articles?|literature|publi\w+", text):
         raise ValueError(f"This page cannot do \"{other[0]}\". See the examples for what it can do.")
+
+
+def _check_calculation(text: str) -> None:
+    if other := re.search(rf"\b(?:{_CALCULATIONS})(?!\w)", text, re.IGNORECASE):
+        raise ValueError(f"This page cannot do \"{other[0]}\". It calculates no energies or electrons and predicts "
+                         "nothing. It can prepare the files for your own calculation, for example: VASP inputs for Si.")
+    if other := re.search(rf"\b(?:{_OTHER_WORK})\b", text, re.IGNORECASE):
+        raise ValueError(f"This page cannot do \"{other[0]}\". See the examples for what it can do.")
+
+
+def _different(formulas: list[str]) -> list[str]:
+    """Leave out repeated crystals; NGa is the same as GaN."""
+    return list({reduced_formula(f): f for f in reversed(formulas)}.values())[::-1]
+
+
+def _listed(names: list[str]) -> str:
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _quantity(text: str) -> str | None:
+    return next((name for name, words in _PROPERTIES if _has(words, text)), None)
 
 
 def _no_formula(original: str) -> None:
@@ -444,8 +519,14 @@ def _defect(text: str, formulas: list[str]) -> tuple[str | None, str | None, lis
 def _search(text: str) -> Command | None:
     """Read e.g. "stiffest material with Si and O" or "materials with Ga, N and gap above 2"."""
     several = _has(r"materials|compounds|crystals|semiconductors|insulators", text)
+    # "The most stable GaN" is a crystal: its entries are sorted by stability anyway.
+    if not several and not _has("material|compound", text) and (
+            named := re.search(r"\bmost stable\s+(?:(?:phase|structure|form|polymorph|entry)\s+(?:of|for)\s+)?(\S+)",
+                               text, re.IGNORECASE)) and "," not in named[1].rstrip(_PUNCTUATION) and _formulas(
+            f"of {named[1]}"):
+        return None
     extreme = _has(f"{_HIGH}|{_LOW}", text)
-    quantity = next((name for name, words in _PROPERTIES if _has(words, text)), None)
+    quantity = _quantity(text)
     if not (extreme and quantity or several):
         return None
     low = high = None
@@ -459,7 +540,13 @@ def _search(text: str) -> Command | None:
         high = float(below[1])
     elements = _elements(_formulas(text, hyphens=True))
     if not elements:
-        raise ValueError("Name the elements, for example: materials with Ga and N and band gap above 2.")
+        if quantity not in WITHOUT_ELEMENTS:
+            raise ValueError(
+                (f"No database here can search {quantity.split(' (')[0].lower()} in all its materials. " if quantity else "")
+                + "Name at least one of the elements, for example: materials with W and C and bulk modulus above 200. "
+                "Without elements you can search band gap, formation energy and hull distance.")
+        if low is None and high is None:
+            raise ValueError("Name the elements, or give a limit, for example: materials with band gap above 9.")
     return Command(FIND, text, elements=elements, quantity=quantity or BAND_GAP, low=low, high=high,
                    highest_first=not _has(_LOW, text))
 

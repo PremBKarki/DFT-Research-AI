@@ -182,7 +182,7 @@ def _plan(claude, request, *plans):
 
 def test_every_command_in_the_prompt_can_be_read():
     listed = [line[2:] for line in toolkit_planner.ROLE.split("Properties for")[0].splitlines() if line.startswith("- ")]
-    assert len(listed) == 17
+    assert len(listed) == 18
     assert {commands.read(text).tool for text in listed} == set(commands.TOOLS) - {commands.MATCH}
 
 

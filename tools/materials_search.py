@@ -1,13 +1,14 @@
-"""Find materials by elements and property (JARVIS-DFT), and phase diagrams (Materials Project)."""
+"""Find and compare materials by property (JARVIS-DFT, OQMD), and phase diagrams (Materials Project)."""
 
 import math
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import combinations
 
 from tools import commands
-from tools.materials_database import _ELEMENTS, _JARVIS_MISSING, _SOURCES
+from tools.materials_database import _ELEMENTS, _JARVIS_MISSING, _SOURCES, reduced_formula
 from tools.web import ServiceError, fetch_json
 
 PAGES = 10  # JARVIS sends 20 entries at a time
@@ -20,6 +21,12 @@ _FIELDS = {
     commands.ABOVE_HULL: "ehull", commands.EXFOLIATION: "exfoliation_energy",
     commands.CRITICAL: "Tc_supercon",
 }
+# These can be filtered by OQMD itself. It allows only one request at a time.
+_OQMD_FIELDS = {commands.BAND_GAP: "_oqmd_band_gap", commands.FORMATION: "_oqmd_delta_e",
+                commands.ABOVE_HULL: "_oqmd_stability"}
+OQMD_LIMIT = 200  # entries that are read
+NEAR_HULL = 0.1  # eV/atom; band gaps of compounds that cannot exist would fill the list
+_OQMD_PAGE, _OQMD_PAUSE = 100, 4.0
 METHODS = {"gga_gga+u_r2scan": "GGA / GGA+U / r2SCAN mixed", "gga_gga+u": "GGA / GGA+U", "r2scan": "r2SCAN"}
 
 
@@ -30,7 +37,7 @@ class Found:
     url: str
     kind: str | None
     space_group: str | None
-    value: float
+    value: float | None
     hull_distance: float | None  # eV/atom
 
 
@@ -40,6 +47,15 @@ class FindResult:
     read: int  # entries that were read
     total: int | None  # entries with these elements in the database, if it says so
     without_value: int
+    source: str = "JARVIS-DFT"
+
+
+@dataclass(frozen=True)
+class Compared:
+    name: str  # formula or JARVIS ID, as the user wrote it
+    chosen: Found | None  # the bulk entry closest to the hull; a layer only if there is no bulk entry
+    entries: int
+    complete: bool  # whether all entries were read
 
 
 @dataclass(frozen=True)
@@ -74,12 +90,24 @@ def find(elements: tuple[str, ...], quantity: str, low: float | None = None, hig
     """Read entries with all these elements and filter them here.
 
     The filter for values is not sent, because the database ignores it without saying so.
+    Without elements, OQMD is asked, because it can filter some values itself.
     """
+    if not elements:
+        return _find_everywhere(quantity, low, high, highest_first)
     check_elements(elements)
+    entries, total = _read(_filter(elements, only))
+    try:
+        return _select(entries, quantity, low, high, highest_first, total)
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        raise ServiceError("JARVIS-DFT returned data in an unexpected form.") from error
+
+
+def _read(wanted: str) -> tuple[list[dict], int | None]:
+    """Return the first entries of JARVIS-DFT, and the number of all."""
 
     def page(number: int) -> dict:
         return fetch_json("JARVIS-DFT", f"{_SOURCES['JARVIS-DFT'][0]}/v1/structures", {
-            "filter": _filter(elements, only), "page_limit": _PAGE_SIZE, "page": number})
+            "filter": wanted, "page_limit": _PAGE_SIZE, "page": number})
 
     first = page(1)
     try:
@@ -91,33 +119,110 @@ def find(elements: tuple[str, ...], quantity: str, low: float | None = None, hig
             with ThreadPoolExecutor(3) as pool:
                 for answer in pool.map(page, range(2, min(count, PAGES) + 1)):
                     entries += answer["data"]
-        return _select(entries, quantity, low, high, highest_first, total)
+        return entries, total
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise ServiceError("JARVIS-DFT returned data in an unexpected form.") from error
 
 
+def _find_everywhere(quantity: str, low: float | None, high: float | None, highest_first: bool) -> FindResult:
+    if quantity not in _OQMD_FIELDS:
+        raise ValueError(f"Enter at least one element. Without elements, only {', '.join(_OQMD_FIELDS)} can be searched.")
+    if low is None and high is None:
+        raise ValueError("Enter at least one element, or a limit for the value.")
+    name = _OQMD_FIELDS[quantity]
+    limits = [f"{name}{sign}{limit}" for sign, limit in ((">=", low), ("<=", high)) if limit is not None]
+    if quantity == commands.BAND_GAP:
+        limits.append(f"_oqmd_stability<={NEAR_HULL}")
+    request = {"filter": " AND ".join(limits), "page_limit": _OQMD_PAGE, "response_fields":
+               "chemical_formula_reduced,_oqmd_entry_id,_oqmd_spacegroup," + ",".join(_OQMD_FIELDS.values())}
+    if quantity != commands.BAND_GAP:  # OQMD refuses to sort by band gap
+        request["sort"] = f"{'-' if highest_first else ''}{name}"
+    found, read, total = {}, 0, None
+    try:
+        for start in range(0, OQMD_LIMIT, _OQMD_PAGE):
+            if start:
+                time.sleep(_OQMD_PAUSE)
+            answer = _ask_oqmd(request | ({"page_offset": start} if start else {}))
+            total = answer["meta"].get("data_returned")
+            for item in answer["data"]:
+                values, read = item["attributes"], read + 1
+                value, entry = _number(values.get(name)), str(values.get("_oqmd_entry_id") or item["id"])
+                if value is not None and (low is None or value >= low) and (high is None or value <= high):
+                    found[entry] = Found(values["chemical_formula_reduced"], entry,
+                                         f"https://oqmd.org/materials/entry/{entry}", None,
+                                         values.get("_oqmd_spacegroup"), value, _number(values.get("_oqmd_stability")))
+            if not answer["meta"].get("more_data_available"):
+                break
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        raise ServiceError("OQMD returned data in an unexpected form.") from error
+    ordered = sorted(found.values(), key=lambda m: m.value, reverse=highest_first)
+    return FindResult(ordered, read, total, read - len(found), "OQMD")
+
+
+def _ask_oqmd(request: dict) -> dict:
+    url = f"{_SOURCES['OQMD'][0]}/v1/structures"
+    try:
+        return fetch_json("OQMD", url, request, timeout=60)
+    except ServiceError as error:
+        if error.status != 503:  # it is busy, or the last request was a moment ago
+            raise
+        time.sleep(2 * _OQMD_PAUSE)
+        return fetch_json("OQMD", url, request, timeout=60)
+
+
+def compare(names: tuple[str, ...], quantity: str) -> list[Compared]:
+    """Return one entry of JARVIS-DFT for each formula or JARVIS ID, all calculated in the same way."""
+    if not names:
+        raise ValueError("Enter at least one formula, for example: GaN AlN.")
+    if len(names) > commands.MAX_COMPARED:
+        raise ValueError(f"At most {commands.MAX_COMPARED} materials can be compared at once.")
+    formulas = [None if commands.is_entry(name) else reduced_formula(name) for name in names]
+
+    def one(name: str, formula: str | None) -> Compared:
+        if formula is None:
+            for kind in ("dft_3d", "dft_2d"):
+                entries, total = _read(f'id="{kind}_{name}"')
+                if entries:
+                    break
+        else:
+            entries, total = _read(f'chemical_formula_reduced="{formula}"')
+        try:
+            known = [found for found in _records(entries, quantity) if formula or found.entry == name]
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise ServiceError("JARVIS-DFT returned data in an unexpected form.") from error
+        chosen = min(known, default=None, key=lambda m: (
+            m.kind != "bulk", m.hull_distance if m.hull_distance is not None else math.inf, m.value is None))
+        return Compared(name, chosen, len(known), total is None or total <= PAGES * _PAGE_SIZE)
+
+    with ThreadPoolExecutor(2) as pool:
+        return list(pool.map(one, names, formulas))
+
+
 def _select(entries, quantity, low, high, highest_first, total) -> FindResult:
-    found, read, missing = {}, set(), 0
+    records = _records(entries, quantity)
+    known = [m for m in records if m.value is not None]
+    fitting = [m for m in known if (low is None or m.value >= low) and (high is None or m.value <= high)]
+    ordered = sorted(fitting, key=lambda m: m.value, reverse=highest_first)
+    return FindResult(ordered, len(records), total, len(records) - len(known))
+
+
+def _records(entries: list[dict], quantity: str) -> list[Found]:
+    """Return each entry once, with None for a missing value."""
+    found = {}
     for item in entries:
         if not item["id"].startswith(("dft_2d", "dft_3d")):
             continue  # other JARVIS datasets repeat the same materials
         values = item["attributes"]
         entry = values.get("_jarvis_jid") or item["id"]
-        if entry in read:
-            continue
-        read.add(entry)
-        value = _number(values.get(f"_jarvis_{_FIELDS[quantity]}"))
-        if value is None:
-            missing += 1
-        elif (low is None or value >= low) and (high is None or value <= high):
+        if entry not in found:
             found[entry] = Found(
                 formula=values.get("_jarvis_formula") or values["chemical_formula_reduced"], entry=entry,
                 url=f"https://www.ctcms.nist.gov/~knc6/static/JARVIS-DFT/{entry}.xml",
                 kind=values.get("_jarvis_typ"), space_group=values.get("_jarvis_spg_symbol"),
-                value=value, hull_distance=_number(values.get("_jarvis_ehull")),
+                value=_number(values.get(f"_jarvis_{_FIELDS[quantity]}")),
+                hull_distance=_number(values.get("_jarvis_ehull")),
             )
-    ordered = sorted(found.values(), key=lambda m: m.value, reverse=highest_first)
-    return FindResult(ordered, len(read), total, missing)
+    return list(found.values())
 
 
 def _number(value) -> float | None:

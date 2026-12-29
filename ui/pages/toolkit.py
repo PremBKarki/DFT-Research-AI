@@ -25,7 +25,8 @@ EXAMPLES = (
     "GaN, 2x2x1 supercell, remove one Ga, then XRD",
     "XRD of sodium chloride", "surface of copper 111", "oxygen vacancy in TiO2",
     "interface of GaN and AlN", "stiffest material with Si and O",
-    "materials with Ga and N and band gap above 1", "phase diagram of nickel and aluminum",
+    "materials with Ga and N and band gap above 1", "compare band gaps of BN, AlN, GaN and InN",
+    "XRD of JVASP-1002", "phase diagram of nickel and aluminum",
     "2x2x2 supercell of silicon", "papers about ScN monolayers", "convert 5 eV to kJ/mol",
 )
 _HISTORY = 10
@@ -186,20 +187,30 @@ def _run(text: str, spoken: bool = False) -> None:
     st.session_state["toolkit_problem"] = ""
     try:
         command = commands.read(text, spoken)
-        own = bool(command.formulas) and _is_uploaded(command.formulas[0])
-        if command.formulas:
-            with st.spinner(f"Searching {' and '.join(command.formulas)} in three databases..."):
-                for formula, key in zip(command.formulas, ("toolkit_result", "toolkit_second"), strict=False):
+        named = None  # the crystal of a JARVIS ID
+        if command.entry:
+            with st.spinner(f"Searching {command.entry} in JARVIS-DFT..."):
+                named = materials_database.by_id(command.entry)
+            command = commands.read(text, spoken, named[0])
+        crystals = command.formulas if command.tool in commands.CRYSTAL_TOOLS else ()
+        own = bool(crystals) and not named and _is_uploaded(crystals[0])
+        if crystals:
+            with st.spinner(f"Searching {' and '.join(crystals)}..."):
+                for formula, key in zip(crystals, ("toolkit_result", "toolkit_second"), strict=False):
                     if own and key == "toolkit_result":
                         continue  # the file of the user has this formula
-                    st.session_state[key] = (formula, materials_database.search(formula))
+                    if named and formula == named[0]:
+                        found, named = named[1], None
+                    else:
+                        found = materials_database.search(formula)
+                    st.session_state[key] = (formula, found)
                     st.session_state.pop(f"{key}_entry", None)
-    except ValueError as error:
+    except (ValueError, ServiceError) as error:
         st.session_state["toolkit_problem"] = str(error)
         return
     state = st.session_state
     state["toolkit_tool"] = command.tool
-    if command.formulas and not own:
+    if crystals and not own:
         state["toolkit_source"] = "Databases"
     # Without a plane in the command, the usual one is set, not the one of the command before.
     places = {commands.SURFACE: [("toolkit", (1, 1, 1))],
@@ -223,6 +234,9 @@ def _run(text: str, spoken: bool = False) -> None:
         state["find_low"], state["find_high"] = command.low, command.high
         state["find_order"] = "Highest first" if command.highest_first else "Lowest first"
         state["find_go"] = True
+    if command.tool == commands.COMPARE:
+        state["compare_names"], state["compare_quantity"] = " ".join(command.formulas), command.quantity
+        state["compare_go"] = True
     if command.tool == commands.HULL:
         state["hull_elements"], state["hull_go"] = " ".join(command.elements), True
     if command.tool == commands.PAPERS:
@@ -553,7 +567,9 @@ def _match(structure) -> dict | None:
 def _find() -> str | None:
     with st.form("find_form"):
         left, right = st.columns(2)
-        elements = left.text_input("Elements", key="find_elements", placeholder="e.g. Ga N")
+        elements = left.text_input("Elements", key="find_elements", placeholder="e.g. Ga N", help=(
+            "Without elements, all of OQMD is searched. This works for band gap, formation energy and hull "
+            "distance, and needs a limit."))
         quantity = right.selectbox("Property", commands.PROPERTIES, key="find_quantity",
                                    index=None if "find_quantity" in st.session_state else
                                    commands.PROPERTIES.index(commands.BAND_GAP))
@@ -563,7 +579,7 @@ def _find() -> str | None:
         only = right.checkbox("Only these elements", key="find_only")
         go = st.form_submit_button("Find")
     if go or st.session_state.pop("find_go", False):
-        with st.spinner("Reading JARVIS-DFT..."):
+        with st.spinner("Searching..."):
             result = materials_search.find(tuple(re.findall(r"[A-Za-z]+", elements)), quantity, low, high,
                                            order == "Highest first", only)
         st.session_state["find_result"] = (quantity, order, result)
@@ -575,6 +591,8 @@ def _find() -> str | None:
         "formula": "Formula", "entry": "Entry", "kind": "Type", "space_group": "Space group",
         "url": st.column_config.LinkColumn("Page", display_text="Open"), "value": number(quantity, format="%.3f"),
         "hull_distance": number("Hull distance (eV/atom)", format="%.3f")})
+    if result.source == "OQMD":
+        return _found_in_oqmd(quantity, order, result)
     st.caption(f"JARVIS-DFT (NIST), {'MBJ' if quantity == commands.MBJ_GAP else 'OptB88vdW'}. {result.read} entries were read; {result.without_value} of them have no "
                "value for this property and are not shown. Entries far above the hull may not exist. Band gaps "
                "of OptB88vdW are usually too small; those of MBJ are usually closer to experiment.")
@@ -589,6 +607,68 @@ def _find() -> str | None:
     return (f"I found {count}. The {order.split()[0].lower()} is {best.formula}, "
             f"{quantity[0].lower()}{quantity.split(' (')[0][1:]} {best.value:.3g} {quantity.split('(')[1].rstrip(')')}, "
             f"entry {best.entry}.")
+
+
+def _found_in_oqmd(quantity: str, order: str, result) -> str:
+    near = quantity == commands.BAND_GAP
+    st.caption("OQMD (PBE / PBE+U), CC BY 4.0, because no elements were named. "
+               + (f"Only entries up to {materials_search.NEAR_HULL} eV/atom above the hull are searched, because others "
+                  "may not exist. " if near else "") + "Band gaps of PBE are usually too small.")
+    if not result.materials:
+        return "OQMD has no entry that fits."
+    best, extreme = result.materials[0], order.split()[0].lower()
+    value = f"{best.formula}, {best.value:.3g} {quantity.split('(')[1].rstrip(')')}, entry {best.entry}"
+    # Sorted by OQMD itself, the first entries are the extreme ones. It cannot sort by band gap.
+    if near and result.total and result.total > result.read:
+        st.warning(f"{result.total} entries fit, and only {result.read} of them were read. The {extreme} one may be "
+                   "missing. Use a narrower range or name an element.")
+        return (f"{result.total} entries of OQMD fit, but I read only {result.read}. Among these, the {extreme} is "
+                f"{value}. Use a narrower range to see all.")
+    if result.total and result.total > result.read:
+        st.caption(f"{result.total} entries fit; the {result.read} with the {extreme} values were read.")
+    return f"{result.total or len(result.materials)} entries of OQMD fit. The {extreme} is {value}."
+
+
+def _compare() -> str | None:
+    with st.form("compare_form"):
+        left, right = st.columns(2)
+        names = left.text_input("Formulas or JARVIS IDs", key="compare_names", placeholder="e.g. GaN AlN JVASP-30")
+        quantity = right.selectbox("Property", commands.PROPERTIES, key="compare_quantity",
+                                   index=None if "compare_quantity" in st.session_state else
+                                   commands.PROPERTIES.index(commands.BAND_GAP))
+        go = st.form_submit_button("Compare")
+    if go or st.session_state.pop("compare_go", False):
+        st.session_state.pop("compare_result", None)
+        with st.spinner("Reading JARVIS-DFT..."):
+            wanted = tuple(dict.fromkeys(re.findall(r"[^\s,;]+", names)))
+            st.session_state["compare_result"] = (quantity, materials_search.compare(wanted, quantity))
+    if "compare_result" not in st.session_state:
+        return None
+    quantity, results = st.session_state["compare_result"]
+    number = st.column_config.NumberColumn
+    st.dataframe([{"name": r.name, "entries": r.entries} | (vars(r.chosen) if r.chosen else {}) for r in results],
+                 hide_index=True, column_order=["name", "formula", "value", "entry", "kind", "space_group",
+                                                "hull_distance", "entries", "url"], column_config={
+        "name": "Asked", "formula": "Formula", "value": number(quantity, format="%.3f"), "entry": "Entry",
+        "kind": "Type", "space_group": "Space group", "entries": "Entries of this formula",
+        "hull_distance": number("Hull distance (eV/atom)", format="%.3f"),
+        "url": st.column_config.LinkColumn("Page", display_text="Open")})
+    st.caption(f"JARVIS-DFT (NIST), {'MBJ' if quantity == commands.MBJ_GAP else 'OptB88vdW'}. For each formula, the bulk "
+               "entry closest to the hull is shown. This can be another phase than the one you know, and other phases "
+               "have other values. Enter a JARVIS ID to choose an "
+               "entry yourself. An empty value is missing in the database. Band gaps of OptB88vdW are usually too small.")
+    if cut := [r.name for r in results if not r.complete]:
+        st.warning(f"{', '.join(cut)}: not all entries were read, so a more stable one may be missing.")
+    unit = quantity.split("(")[1].rstrip(")")
+    known = [r for r in results if r.chosen and r.chosen.value is not None]
+    parts = [f"{r.name} {r.chosen.value:.3g}" + (f" ({r.chosen.space_group})" if r.chosen.space_group else "")
+             for r in known]
+    answer = f"{quantity.split(' (')[0]} in {unit}: {', '.join(parts)}." if parts else ""
+    if empty := [r.name for r in results if r.chosen and r.chosen.value is None]:
+        answer += f" No value for the chosen entry of {', '.join(empty)}."
+    if absent := [r.name for r in results if not r.chosen]:
+        answer += f" JARVIS-DFT has no entry for {', '.join(absent)}."
+    return answer.strip()
 
 
 def _hull() -> str | None:
@@ -851,4 +931,5 @@ _TOOLS = {
     commands.INTERFACE: _interface, commands.INPUTS: _inputs, commands.STEPS: _steps,
 }
 _EXAMINE = {steps.XRD: _xrd, steps.RDF: _rdf, steps.INPUTS: _step_inputs}
-_FREE = {commands.FIND: _find, commands.HULL: _hull, commands.PAPERS: _papers, commands.UNITS: _units}
+_FREE = {commands.FIND: _find, commands.COMPARE: _compare,
+         commands.HULL: _hull, commands.PAPERS: _papers, commands.UNITS: _units}

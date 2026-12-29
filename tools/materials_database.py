@@ -96,6 +96,22 @@ def search(formula: str) -> SearchResult:
     return SearchResult(materials, problems)
 
 
+def by_id(entry: str) -> tuple[str, SearchResult]:
+    """Return the formula and the data of one JARVIS entry, e.g. JVASP-1002. ValueError if it does not exist."""
+    url, read = _SOURCES["JARVIS-DFT"]
+    for kind in ("dft_3d", "dft_2d"):  # the database finds nothing if both are asked with OR
+        data = fetch_json("JARVIS-DFT", f"{url}/v1/structures", {"filter": f'id="{kind}_{entry}"'})
+        try:
+            for item in data["data"]:
+                # Compared here too, because the database ignores a filter that it does not know.
+                if item["id"] == f"{kind}_{entry}":
+                    return (item["attributes"]["chemical_formula_reduced"],
+                            SearchResult(read(item["id"], item["attributes"]), []))
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise ServiceError("JARVIS-DFT returned data in an unexpected form.") from error
+    raise ValueError(f"JARVIS-DFT has no entry {entry}.")
+
+
 def _query(name: str, url: str, read: Callable, formula: str) -> tuple[list[Material], bool]:
     data = fetch_json(
         name,
