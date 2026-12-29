@@ -30,7 +30,8 @@ You need a GitHub account that can manage this repository, and a free Streamlit 
 Everyone who knows the address can open the demo. To limit it, open the app's settings, then
 **Sharing**, and allow only specific people.
 
-After each push to `main`, the demo updates itself.
+After each push to `main`, the demo updates itself. If a page still behaves as before, the server holds
+an old module in memory: choose **Reboot** under **Manage app**.
 
 ## The Vercel address
 

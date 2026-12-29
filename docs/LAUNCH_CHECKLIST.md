@@ -8,7 +8,7 @@ public demo with example files and AI switched off, and for the source code unde
 
 | Area | Check | Result |
 | --- | --- | --- |
-| Tests | All automatic tests | 390 passed |
+| Tests | All automatic tests | 390 passed, also in a new installation on GitHub |
 | Formulas | Compared with primary sources (elasticity, optics, transport, phonons, equation of state, energies) | No wrong formula or unit found |
 | Reference values | Equation of state of Si, Al and Fe (Delta project), stiffness of Sc2N, Sc4N3 and Sc2C (C2DB) are given back by the analysis | Within 0.1 % (bulk) and 1 % (layers) |
 | Verdicts | Synthetic files for which the right answer is known | Errors found and corrected, see below |
@@ -36,6 +36,7 @@ public demo with example files and AI switched off, and for the source code unde
 - The absorbance of strongly absorbing layers was too high.
 - A slab without dipole correction could pass as having a flat vacuum level.
 - The stiffness of crystals that are not cubic was called bulk modulus.
+- Structure Analysis stopped with an error in new installations and in the online demo.
 
 ## Not checked, or known limits
 
