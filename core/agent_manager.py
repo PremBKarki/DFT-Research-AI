@@ -158,6 +158,16 @@ AGENTS = (
         ),
     ),
     AgentInfo(
+        "Toolkit Planner",
+        "toolkit_planner",
+        ("Materials Toolkit",),
+        4,
+        (
+            "Turn a goal into commands of the Materials Toolkit",
+            "Let the app check each command before the user starts it",
+        ),
+    ),
+    AgentInfo(
         "Electronic",
         "electronic_agent",
         ("Electronic Properties",),

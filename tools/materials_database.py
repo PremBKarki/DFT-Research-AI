@@ -40,6 +40,8 @@ class Material:
     formation_energy: float | None  # eV/atom
     hull_distance: float | None  # eV/atom
     band_gap: float | None  # eV
+    # eV, from the more exact functional TB-mBJ. Only JARVIS-DFT has it, and not for every entry.
+    mbj_gap: float | None = None
     # lattice vectors, element of each atom, positions (angstrom); None if incomplete
     cell: tuple | None = field(default=None, repr=False)
 
@@ -176,6 +178,7 @@ def _jarvis(entry: str, attributes: dict) -> list[Material]:
             formation_energy=read("formation_energy_peratom"),
             hull_distance=read("ehull"),
             band_gap=read("optb88vdw_bandgap"),
+            mbj_gap=read("mbj_bandgap"),
             **_lattice(attributes),
         )
     ]

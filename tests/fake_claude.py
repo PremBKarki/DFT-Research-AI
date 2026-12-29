@@ -61,7 +61,12 @@ class _Handler(BaseHTTPRequestHandler):
             return
         parts = ANSWER
         if "format" in body.get("output_config", {}):  # a form was requested
-            parts = [json.dumps(PAPER)] if "cut short" not in question else ['{"title": "A']
+            form = PAPER
+            if "commands" in json.dumps(body["output_config"]["format"]):
+                # Give the plans one after the other; the last one stays.
+                plans = self.server.plans
+                form = plans.pop(0) if len(plans) > 1 else plans[0]
+            parts = [json.dumps(form)] if "cut short" not in question else ['{"title": "A']
         stop = {"refuse": "refusal", "long": "max_tokens"}.get(question, "end_turn")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -87,5 +92,6 @@ class _Handler(BaseHTTPRequestHandler):
 def start() -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     server.requests = []
+    server.plans = []  # answers of the toolkit planner
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

@@ -5,7 +5,7 @@ Functional Theory (DFT), MXenes and VASP calculations.
 
 **Author:** Prem Bahadur Karki, M.Sc. Physics
 
-**Status: all 9 phases are finished.** The 31 pages and 27 agents are implemented. Calculations
+**Status: all 9 phases are finished.** The 31 pages and 28 agents are implemented. Calculations
 themselves run outside this app, on Linux workstations or clusters. New here? Read the
 [user guide](docs/USER_GUIDE.md).
 
@@ -67,6 +67,8 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   joins repeated papers. It also links to about 65 search engines and libraries, such as Google,
   Baidu and WorldCat, which do not let programs read their results. Limits: at most 20 results of
   each database, abstracts instead of full papers, and some databases limit requests.
+  **Check references** compares a reference list with doi.org and Crossref and shows references that were
+  not found, have wrong details or were retracted. Limit: "not found" is not a proof that one is invented.
 - **Research Paper Analyzer:** Claude extracts methods and results from a PDF. The app then
   checks that each quotation and value really is on the stated page and marks those it
   cannot confirm. Figures, scanned pages and equations are not read reliably.
@@ -88,7 +90,8 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   It shows crystals in 3D, calculates X-ray patterns and distances, compares your measured pattern with
   database entries, builds supercells, vacancies, substitutions, surfaces and interfaces, and prepares VASP
   inputs for up to 50 structures at once. It also finds materials by property, draws phase diagrams of
-  two elements, searches papers and converts units. Speech uses your browser (Chrome, Edge or Safari).
+  two or three elements, searches papers and converts units. One command can have several steps, such as
+  *GaN, 2x2x1 supercell, remove one Ga, then XRD*. An AI can also plan the commands; you start each one. Speech uses your browser (Chrome, Edge or Safari).
 - **Structure Analysis:** lattice, symmetry, neighbour distances, layer thickness, vacuum, and
   primitive, conventional or supercells, from POSCAR, CONTCAR or CIF.
 - **Lattice Scan:** equilibrium lattice constant and stiffness from five or more runs at different

@@ -40,7 +40,7 @@ def render() -> None:
         hide_index=True,
         column_order=[
             "source", "url", "kind", "method", "space_group", "formation_energy",
-            "hull_distance", "band_gap", "a", "b", "c", "atoms",
+            "hull_distance", "band_gap", "mbj_gap", "a", "b", "c", "atoms",
         ],
         column_config={
             "source": "Source",
@@ -51,6 +51,7 @@ def render() -> None:
             "formation_energy": energy("Formation energy (eV/atom)", format="%.3f"),
             "hull_distance": energy("Hull distance (eV/atom)", format="%.3f"),
             "band_gap": energy("Band gap (eV)", format="%.3f"),
+            "mbj_gap": energy("Band gap, MBJ (eV)", format="%.3f"),
             "a": energy("a (Å)", format="%.3f"),
             "b": energy("b (Å)", format="%.3f"),
             "c": energy("c (Å)", format="%.3f"),
@@ -63,7 +64,8 @@ def render() -> None:
         "- Compare energies only within one source and method.\n"
         "- For a single layer, c includes the vacuum. Its hull distance may not include "
         "the energy needed to separate it from the bulk; compare the formation energies.\n"
-        "- These functionals usually underestimate band gaps.\n"
+        "- These functionals usually underestimate band gaps. MBJ (Tran-Blaha modified Becke-Johnson) is "
+        "usually closer to experiment. Only JARVIS-DFT has it, and not for every entry.\n"
         "- Data sources: [Materials Project](https://materialsproject.org) and "
         "[OQMD](https://oqmd.org), both under "
         "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (Materials Project entries from "

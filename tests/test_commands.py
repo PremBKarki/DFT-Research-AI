@@ -133,7 +133,7 @@ def test_searches_in_commands():
 
 @pytest.mark.parametrize("text, message", [
     ("", "Write or say"), ("xrd of salt", "capital letters"), ("XRD of iron oxide", "iron oxide"),
-    ("interface of GaN", "two crystals"), ("phase diagram of Ni", "two elements"),
+    ("interface of GaN", "two crystals"), ("phase diagram of Ni", "two or three elements"),
     ("convert 5 apples to pears", "two units"), ("papers", "topic"), ("materials with band gap above 2", "elements"),
 ])
 def test_unclear_commands_are_explained(text, message):
@@ -196,7 +196,7 @@ def test_property_search_reads_all_pages_and_filters_here(monkeypatch):
 
 def _phase(formula, nickel, energy, above, method="gga_gga+u"):
     return {"id": f"mp-{formula}", "attributes": {
-        "chemical_formula_reduced": formula, "elements": ["Al", "Ni"], "elements_ratios": [1 - nickel, nickel],
+        "chemical_formula_reduced": formula, "elements": ["Al", "Ni"], "elements_ratios": [nickel, 1 - nickel],  # in another order than the elements, as in the database
         "_mp_stability": {method: {"formation_energy_per_atom": energy, "energy_above_hull": above}}}}
 
 

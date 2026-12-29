@@ -6,8 +6,12 @@ from dataclasses import asdict
 import numpy as np
 import streamlit as st
 
+from core.agent_manager import load_agent
 from core.config import get_settings
-from tools import commands, job_setup, literature_search, materials_database, materials_search, units, xrd_match
+from core.llm import LLMError, get_provider
+from tools import (
+    commands, job_setup, literature_search, materials_database, materials_search, steps, units, xrd_match,
+)
 from tools import materials_toolkit as toolkit
 from tools.structure_analyzer import (
     StructureError, layer, read_structure, summarize, to_cif, to_poscar, transform,
@@ -15,9 +19,10 @@ from tools.structure_analyzer import (
 from tools.vasp_inputs import KINDS
 from tools.web import ServiceError
 from ui import plots, voice
-from ui.components import ask_agent, escape, pick_structure
+from ui.components import ask_agent, choose_ai, escape, pick_structure
 
 EXAMPLES = (
+    "GaN, 2x2x1 supercell, remove one Ga, then XRD",
     "XRD of sodium chloride", "surface of copper 111", "oxygen vacancy in TiO2",
     "interface of GaN and AlN", "stiffest material with Si and O",
     "materials with Ga and N and band gap above 1", "phase diagram of nickel and aluminum",
@@ -47,9 +52,14 @@ def render() -> None:
         st.markdown("\n".join(f"- {example}" for example in EXAMPLES))
         st.caption("Commands are found by fixed words, not by an AI. Spell a formula that is not recognised, "
                    "for example \"S C 2 C\", or use the name of the compound. " + voice.PRIVACY)
+    if not get_settings().demo:
+        _planner()
     heard = st.session_state.pop("toolkit_heard", "")
+    planned = st.session_state.pop("toolkit_planned", "")
     if heard:
         _run(heard, spoken=True)
+    elif planned:
+        _run(planned)
     elif submitted:
         _run(command)
 
@@ -63,6 +73,46 @@ def render() -> None:
         answer = _crystal(tool)
     _answer(speaker, reply, answer)
     _more()
+
+
+def _planner() -> None:
+    """Let an AI write commands. The app checks them, and the user starts each one."""
+    with st.expander("Let the AI plan it", expanded="toolkit_plan" in st.session_state):
+        st.write("Describe a goal in your own words. The AI only writes commands for this page; all results still "
+                 "come from the databases and the tools.")
+        choose_ai("toolkit_planner")
+        with st.form("toolkit_planner"):
+            goal = st.text_area("Goal", max_chars=1000, placeholder=(
+                "e.g. I want to see how a gallium vacancy changes the diffraction pattern of gallium nitride"))
+            asked = st.form_submit_button("Plan")
+        if asked and goal.strip():
+            st.session_state.pop("toolkit_plan", None)
+            try:
+                provider = get_provider(get_settings())
+                with st.spinner("Planning..."):
+                    st.session_state["toolkit_plan"] = load_agent("toolkit_planner").plan(provider, goal.strip())
+            except (LLMError, ValueError) as error:
+                st.error(escape(str(error)))
+        if "toolkit_plan" not in st.session_state:
+            return
+        planned, note, model = st.session_state["toolkit_plan"]
+        if not planned:
+            st.info("The AI found no command of this page for your goal." + (f" Its note: {escape(note)}" if note else ""))
+        for number, command in enumerate(planned):
+            left, right = st.columns([5, 1], vertical_alignment="center")
+            left.markdown(f"**{number + 1}. {escape(command.text)}**")
+            if command.problem:
+                left.caption(f"The app cannot run this: {escape(command.problem)}")
+                continue
+            if command.added:
+                left.caption(f"Chosen by the AI, not by you: {escape(', '.join(command.added))}. Please check.")
+            right.button("Run", key=f"toolkit_plan_{number}", on_click=_run_planned, args=(command.text,))
+        st.caption(f"Planned by {escape(model)}. Check that the commands fit your goal: a small AI can miss a "
+                   "part of it.")
+
+
+def _run_planned(text: str) -> None:
+    st.session_state["toolkit_planned"] = text
 
 
 def _crystal(tool: str | None) -> str:
@@ -154,6 +204,10 @@ def _run(text: str, spoken: bool = False) -> None:
     if command.tool == commands.DEFECT:
         state["toolkit_element"], state["toolkit_replacement"] = command.element, command.replacement or ""
         state["toolkit_guessed"] = None
+    if command.tool == commands.STEPS:
+        state["steps_text"] = steps.text(command.steps)
+        for key in [key for key in state if re.fullmatch(r"steps_\d+_cell", str(key))]:
+            del state[key]
     if command.tool == commands.VIEW:
         state["toolkit_repeats"] = command.repeats
     if command.tool == commands.FIND:
@@ -234,24 +288,29 @@ def _database(structure) -> dict | None:
             [vars(m) | {"cell": None} for m in st.session_state["toolkit_result"][1].materials],
             hide_index=True,
             column_order=["source", "entry", "kind", "method", "space_group", "formation_energy",
-                          "hull_distance", "band_gap"],
+                          "hull_distance", "band_gap", "mbj_gap"],
             column_config={
                 "source": "Source", "entry": "Entry", "kind": "Type", "method": "Method",
                 "space_group": "Space group",
                 "formation_energy": number("Formation energy (eV/atom)", format="%.3f"),
                 "hull_distance": number("Hull distance (eV/atom)", format="%.3f"),
                 "band_gap": number("Band gap (eV)", format="%.3f"),
+                "mbj_gap": number("Band gap, MBJ (eV)", format="%.3f"),
             },
         )
         st.caption("Compare energies only within one source and method. These functionals usually "
-                   "underestimate band gaps. Materials Project and OQMD: CC BY 4.0 (entries from "
+                   "underestimate band gaps; MBJ (Tran-Blaha modified Becke-Johnson) is usually closer to "
+                   "experiment, but JARVIS-DFT does not have it for every entry. Materials Project and OQMD: CC BY 4.0 (entries from "
                    "GNoME: non-commercial use only); JARVIS-DFT: NIST. Cite the source of a value.")
     _downloads("crystal", {s.formula: structure})
     answer = (f"{s.formula} is {s.crystal_system}, space group {s.space_group}, with {s.atoms} atoms in the cell. "
               f"The lattice constants are {s.a:.3f}, {s.b:.3f} and {s.c:.3f} angstrom.")
     entry = st.session_state.get("toolkit_result_entry")
     if st.session_state["toolkit_source"] == "Databases" and entry and entry.band_gap is not None:
-        answer += f" The calculated band gap is {entry.band_gap:.2f} electron volts, which is usually too small."
+        answer += (f" The calculated band gap is {entry.band_gap:.2f} electron volts with {entry.method}, which is "
+                   "usually too small.")
+        if entry.mbj_gap is not None:
+            answer += f" With MBJ, which is usually closer to experiment, it is {entry.mbj_gap:.2f} electron volts."
     return {"answer": answer}
 
 
@@ -275,11 +334,11 @@ def _view(structure) -> dict | None:
                       f"{c:.2f} angstrom."}
 
 
-def _xrd(structure) -> dict | None:
+def _xrd(structure, key: str = "xrd") -> dict | None:
     left, right = st.columns(2)
-    radiation = left.selectbox("Radiation", toolkit.RADIATION)
-    width = right.number_input("Peak width for the plot (°)", 0.02, 2.0, 0.2, 0.02)
-    first, last = st.slider("Range of 2θ (°)", 5, 150, (10, 90))
+    radiation = left.selectbox("Radiation", toolkit.RADIATION, key=f"{key}_radiation")
+    width = right.number_input("Peak width for the plot (°)", 0.02, 2.0, 0.2, 0.02, key=f"{key}_width")
+    first, last = st.slider("Range of 2θ (°)", 5, 150, (10, 90), key=f"{key}_range")
     if first == last:
         st.info("Choose a range.")
         return None
@@ -289,7 +348,7 @@ def _xrd(structure) -> dict | None:
         return None
     x, y = toolkit.broaden(peaks, width, first, last)
     plots.show(plots.Plot("2θ (°)", "Intensity (%)", [plots.Line(radiation, x, y)],
-                          x_range=(first, last)), "xrd")
+                          x_range=(first, last)), key)
     number = st.column_config.NumberColumn
     rows = [{"hkl": " ".join(map(str, p.hkl)), "angle": p.angle, "spacing": p.spacing,
              "intensity": p.intensity, "planes": p.planes} for p in peaks]
@@ -310,12 +369,12 @@ def _xrd(structure) -> dict | None:
         rows, key=lambda row: -row["intensity"])[:15], "units": "degrees, angstrom, percent"}
 
 
-def _rdf(structure) -> dict | None:
+def _rdf(structure, key: str = "rdf") -> dict | None:
     left, right = st.columns(2)
-    cutoff = left.slider("Largest distance (Å)", 3.0, 12.0, 8.0, 0.5)
-    step = right.select_slider("Shell thickness (Å)", [0.02, 0.05, 0.1, 0.2], value=0.1)
+    cutoff = left.slider("Largest distance (Å)", 3.0, 12.0, 8.0, 0.5, key=f"{key}_cutoff")
+    step = right.select_slider("Shell thickness (Å)", [0.02, 0.05, 0.1, 0.2], value=0.1, key=f"{key}_shell")
     r, g, inside = toolkit.rdf(structure, cutoff, step)
-    plots.show(plots.Plot("Distance (Å)", "g(r)", [plots.Line("g(r)", r, g)]), "rdf")
+    plots.show(plots.Plot("Distance (Å)", "g(r)", [plots.Line("g(r)", r, g)]), key)
     rows = [{"Distance (Å)": round(float(d), 3), "Atoms closer than the shell end": float(n)}
             for d, value, n in zip(r, g, inside, strict=True) if value > 0]
     st.dataframe(rows, hide_index=True)
@@ -496,9 +555,9 @@ def _find() -> str | None:
         "formula": "Formula", "entry": "Entry", "kind": "Type", "space_group": "Space group",
         "url": st.column_config.LinkColumn("Page", display_text="Open"), "value": number(quantity, format="%.3f"),
         "hull_distance": number("Hull distance (eV/atom)", format="%.3f")})
-    st.caption(f"JARVIS-DFT (NIST), OptB88vdW. {result.read} entries were read; {result.without_value} of them have no "
-               "value for this property and are not shown. Entries far above the hull may not exist. Band gaps of "
-               "this functional are usually too small.")
+    st.caption(f"JARVIS-DFT (NIST), {'MBJ' if quantity == commands.MBJ_GAP else 'OptB88vdW'}. {result.read} entries were read; {result.without_value} of them have no "
+               "value for this property and are not shown. Entries far above the hull may not exist. Band gaps "
+               "of OptB88vdW are usually too small; those of MBJ are usually closer to experiment.")
     if result.total and result.total > materials_search.PAGES * 20:
         st.warning(f"The database has {result.total} entries with these elements, and only the first "
                    f"{materials_search.PAGES * 20} were read. The best one may be missing. Add an element or choose "
@@ -508,28 +567,75 @@ def _find() -> str | None:
     best = result.materials[0]
     count = "1 entry" if len(result.materials) == 1 else f"{len(result.materials)} entries"
     return (f"I found {count}. The {order.split()[0].lower()} is {best.formula}, "
-            f"{quantity.split(' (')[0].lower()} {best.value:.3g} {quantity.split('(')[1].rstrip(')')}, "
+            f"{quantity[0].lower()}{quantity.split(' (')[0][1:]} {best.value:.3g} {quantity.split('(')[1].rstrip(')')}, "
             f"entry {best.entry}.")
 
 
 def _hull() -> str | None:
     with st.form("hull_form"):
-        elements = st.text_input("Two elements", key="hull_elements", placeholder="e.g. Ni Al")
+        elements = st.text_input("Two or three elements", key="hull_elements", placeholder="e.g. Ni Al, or Ti Al N")
         go = st.form_submit_button("Show")
     if go or st.session_state.pop("hull_go", False):
-        pair = tuple(re.findall(r"[A-Za-z]+", elements))
-        if len(pair) != 2:
-            raise ValueError("Enter two elements, for example Ni Al.")
+        chosen = tuple(re.findall(r"[A-Za-z]+", elements))
+        if len(chosen) not in (2, 3):
+            raise ValueError("Enter two or three elements, for example Ni Al or Ti Al N.")
         with st.spinner("Reading Materials Project..."):
-            st.session_state["hull_result"] = (pair, *materials_search.phases(*pair))
+            st.session_state["hull_result"] = (chosen, *materials_search.phases(*chosen))
     if "hull_result" not in st.session_state:
         return None
-    (first, second), method, found = st.session_state["hull_result"]
+    chosen, method, found = st.session_state["hull_result"]
+    together = f"{', '.join(chosen[:-1])} and {chosen[-1]}"
     if not found:
-        st.info(f"Materials Project has no compound of only {first} and {second}.")
-        return f"Materials Project has no compound of only {first} and {second}."
+        st.info(f"Materials Project has no compound of only {together}.")
+        return f"Materials Project has no compound of only {together}."
     stable = [p for p in found if p.hull_distance < 1e-6]
     others = [p for p in found if p.hull_distance >= 1e-6]
+    if len(chosen) == 3:
+        _triangle(chosen, stable, others, found)
+    else:
+        _binary(chosen[1], stable, others, found)
+    number = st.column_config.NumberColumn
+    st.dataframe([vars(p) | {f"Fraction of {e}": p.parts[e] for e in chosen} for p in found], hide_index=True,
+                 column_order=["formula", "entry", "url", *(f"Fraction of {e}" for e in chosen[1:]),
+                               "formation_energy", "hull_distance"], column_config={
+        "formula": "Formula", "entry": "Entry", "url": st.column_config.LinkColumn("Page", display_text="Open"),
+        **{f"Fraction of {e}": number(format="%.3f") for e in chosen},
+        "formation_energy": number("Formation energy (eV/atom)", format="%.3f"),
+        "hull_distance": number("Hull distance (eV/atom)", format="%.3f")})
+    st.caption(f"Materials Project (CC BY 4.0), {method}, at 0 K and without pressure. Compounds on the hull are stable "
+               "against all others in this database. A compound that nobody calculated is missing.")
+    names = ", ".join(dict.fromkeys(p.formula for p in stable))
+    if not stable:
+        return f"None of the {len(found)} compounds of {together} is stable at zero kelvin."
+    inside = [p.formula for p in stable if len(p.parts) == 3 and all(p.parts.values())]
+    three = f" With all three elements: {', '.join(dict.fromkeys(inside)) or 'none'}." if len(chosen) == 3 else ""
+    return f"{len(found)} compounds of {together} are known there. Stable at zero kelvin: {names}.{three}"
+
+
+def _triangle(chosen, stable, others, found) -> None:
+    """Draw the compounds of three elements. Lines join the phases that can exist together."""
+    def places(group):
+        points = np.array([materials_search.place(p.parts, chosen) for p in group])
+        return points[:, 0], points[:, 1]
+
+    ties = np.array(materials_search.tie_lines(found, chosen))
+    lines = [plots.Line("Stable together", ties[:, 0], ties[:, 1])]
+    if others:
+        x, y = places(others)
+        lines.append(plots.Line("Above the hull", x, y, color=1, marks="markers", symbol=2, labels=[
+            f"{p.formula} ({p.entry})<br>{p.hull_distance:.3f} eV/atom above the hull" for p in others]))
+    if stable:
+        x, y = places(stable)
+        lines.append(plots.Line("On the hull", x, y, marks="markers", labels=[
+            f"{p.formula} ({p.entry})<br>{p.formation_energy:.3f} eV/atom" for p in stable]))
+    plots.show(plots.Plot("x in the triangle", "y in the triangle", lines, corners=chosen,
+                          notes=[(*materials_search.place(p.parts, chosen), p.formula) for p in
+                                 {p.formula: p for p in stable}.values()]), "hull")
+    st.caption("Each corner is a pure element. The nearer a point is to a corner, the more it contains of this "
+               "element. In a triangle of three lines, the three phases at its corners exist together.")
+
+
+def _binary(second, stable, others, found) -> None:
     corners = np.array(materials_search.hull_line(found))
     lines = [plots.Line("Hull", corners[:, 0], corners[:, 1])]
     for name, group, color, symbol in (("On the hull", stable, 0, 0), ("Above the hull", others, 1, 2)):
@@ -539,17 +645,6 @@ def _hull() -> str | None:
                                     labels=[f"{p.formula} ({p.entry})" for p in group], symbol=symbol))
     plots.show(plots.Plot(f"Fraction of {second}", "Formation energy (eV/atom)", lines, x_range=(-0.02, 1.02),
                           zero_y=True), "hull")
-    number = st.column_config.NumberColumn
-    st.dataframe([vars(p) for p in found], hide_index=True, column_config={
-        "formula": "Formula", "entry": "Entry", "url": st.column_config.LinkColumn("Page", display_text="Open"),
-        "fraction": number(f"Fraction of {second}", format="%.3f"),
-        "formation_energy": number("Formation energy (eV/atom)", format="%.3f"),
-        "hull_distance": number("Hull distance (eV/atom)", format="%.3f")})
-    st.caption(f"Materials Project (CC BY 4.0), {method}, at 0 K and without pressure. Compounds on the hull are stable "
-               "against all others in this database. A compound that nobody calculated is missing.")
-    names = ", ".join(dict.fromkeys(p.formula for p in stable))
-    return (f"{len(found)} compounds of {first} and {second} are known there. Stable at zero kelvin: {names}." if stable
-            else f"None of the {len(found)} compounds of {first} and {second} is stable at zero kelvin.")
 
 
 def _papers() -> str | None:
@@ -590,6 +685,53 @@ def _units() -> str | None:
     return f"{value:g} {first} is {result:.5g} {second}."
 
 
+def _steps(structure) -> dict | None:
+    """Give the result of each step to the next one."""
+    st.session_state.setdefault("steps_text", "2x2x1 supercell, then XRD")
+    text = st.text_input("Steps", key="steps_text", help="Possible steps: 2x2x1 supercell, remove O, replace O with N, "
+                         "surface (1 1 0), XRD, distances, VASP inputs.")
+    formula = structure.composition.reduced_formula
+    todo = commands.read_steps(text, formula)
+    said, facts, done, built = [], [], (), None
+    for number, step in enumerate(todo, 1):
+        with st.container(border=True):
+            heading = st.empty()
+            heading.markdown(f"**Step {number}: {escape(str(step))}**")
+            key = f"steps_{number}"
+            try:
+                if step.builds:
+                    result = steps.apply(structure, step, done)
+                    step, cell = result.step, result.cells[0]
+                    heading.markdown(f"**Step {number}: {escape(str(step))}**")
+                    if len(result.cells) > 1:
+                        cell = st.selectbox("Continue with", result.cells, key=f"{key}_cell", format_func=lambda c: (
+                            c.name + ": " + ", ".join(f"{name} {value:g}" for name, value in c.facts.items()
+                                                      if isinstance(value, int | float))))
+                    structure, built = cell.structure, cell.structure
+                    say = " ".join([steps.describe(result, cell) + ".", *result.notes])
+                    if len(result.cells) > 1:
+                        say += f" I continue with {cell.name}."
+                    facts.append({"step": str(step), "result": say})
+                else:
+                    shown = _EXAMINE[step.action](structure, key)
+                    say = shown.pop("answer") if shown else "there is no result."
+                    if step.action == steps.XRD and any(s.action in (steps.REMOVE, steps.REPLACE) for s in done):
+                        say += " The planes are counted in the large cell with the defect."
+                    facts.append({"step": str(step), **(shown or {})})
+            except (StructureError, ValueError) as error:
+                st.error(escape(str(error)))
+                said.append(f"Step {number}, {step}, did not work: {error} The next steps were not done.")
+                break
+            st.write(escape(say[0].upper() + say[1:]))
+            said.append(f"Step {number}: {say}")
+        done += (step,)
+    if built is not None:
+        st.markdown("**Crystal after these steps**")
+        _downloads("steps", {_folder(f"{formula}_steps", {}): built})
+        said.append("Nothing is relaxed.")
+    return {"answer": " ".join(said), "steps": facts}
+
+
 def _inputs(structure) -> dict | None:
     uploads = st.file_uploader(
         "More structures for the same settings (POSCAR, CONTCAR or CIF)",
@@ -607,6 +749,11 @@ def _inputs(structure) -> dict | None:
     if len(uploads) > 50:
         st.warning("Only the first 50 files are used.")
     _package("inputs", structures)
+    return {"answer": "The VASP inputs are ready to download. Please review every value and add your own POTCAR."}
+
+
+def _step_inputs(structure, key: str) -> dict:
+    _package(f"{key}_inputs", {_folder(structure.composition.reduced_formula, {}): structure})
     return {"answer": "The VASP inputs are ready to download. Please review every value and add your own POTCAR."}
 
 
@@ -671,7 +818,8 @@ def _more() -> None:
             "The idea of one toolkit for these tasks comes from "
             "[JARVIS-Tools](https://github.com/atomgptlab/jarvis-tools) (K. Choudhary et al., "
             "npj Comput. Mater. 6, 173 (2020)) and [AtomGPT.org](https://atomgpt.org) "
-            "([AGAPI](https://github.com/atomgptlab/agapi)). This page is separate work, contains none of "
+            "([AGAPI](https://github.com/atomgptlab/agapi)), and so do several steps in one command and an AI that "
+            "only chooses among fixed tools. This page is separate work, contains none of "
             "their code and is not connected with them. Use their tools for predictions by machine learning "
             "(ALIGNN, SlakoNet, DiffractGPT), microscope images, STM images, LAMMPS and Wannier models."
         )
@@ -680,6 +828,7 @@ def _more() -> None:
 _TOOLS = {
     commands.DATABASE: _database, commands.VIEW: _view, commands.XRD: _xrd, commands.MATCH: _match,
     commands.RDF: _rdf, commands.DEFECT: _defect, commands.SURFACE: _surface,
-    commands.INTERFACE: _interface, commands.INPUTS: _inputs,
+    commands.INTERFACE: _interface, commands.INPUTS: _inputs, commands.STEPS: _steps,
 }
+_EXAMINE = {steps.XRD: _xrd, steps.RDF: _rdf, steps.INPUTS: _step_inputs}
 _FREE = {commands.FIND: _find, commands.HULL: _hull, commands.PAPERS: _papers, commands.UNITS: _units}

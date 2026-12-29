@@ -3,8 +3,9 @@
 import re
 from dataclasses import dataclass
 
-from tools import units
+from tools import steps, units
 from tools.materials_database import _ELEMENTS, reduced_formula
+from tools.steps import Step
 
 DATABASE = "Database values"
 VIEW = "3D view and supercell"
@@ -15,15 +16,16 @@ DEFECT = "Vacancy or substitution"
 SURFACE = "Surface slab"
 INTERFACE = "Interface of two crystals"
 INPUTS = "VASP inputs"
+STEPS = "Several steps"
 FIND = "Find materials"
 HULL = "Phase diagram"
 PAPERS = "Papers"
 UNITS = "Convert units"
-CRYSTAL_TOOLS = (DATABASE, VIEW, XRD, MATCH, RDF, DEFECT, SURFACE, INTERFACE, INPUTS)
+CRYSTAL_TOOLS = (DATABASE, VIEW, XRD, MATCH, RDF, DEFECT, SURFACE, INTERFACE, INPUTS, STEPS)
 FREE_TOOLS = (FIND, HULL, PAPERS, UNITS)  # these need no crystal
 TOOLS = CRYSTAL_TOOLS + FREE_TOOLS
 
-# The first tool with a matching word is chosen, so "inputs for a vacancy" builds the vacancy.
+# The first tool with a matching word is chosen. Several words that build or examine become steps.
 _WORDS = (
     (PAPERS, r"papers?|articles?|literature|publications?"),
     (UNITS, r"convert|conversion"),
@@ -32,17 +34,19 @@ _WORDS = (
     (INTERFACE, r"interfaces?|heterostructures?|heterojunctions?"),
     (XRD, r"xrd|x-?\s?rays?|diffraction|diffractogram"),
     (RDF, r"rdf|radial|distances?|neighbou?rs?"),
-    (DEFECT, r"vacanc(?:y|ies)|defects?|dop(?:e|ed|ing|ants?)|substitut\w*|replac\w*"),
+    (DEFECT, rf"defects?|{steps.VACANCY}|{steps.EXCHANGE}"),
     (SURFACE, r"surfaces?|slabs?|facets?"),
     (INPUTS, r"inputs?|incar|kpoints|poscar|vasp|relax\w*"),
     (VIEW, r"3-?\s?d|view|supercells?|draw"),
 )
 
-BAND_GAP, BULK, SHEAR = "Band gap (eV)", "Bulk modulus (GPa)", "Shear modulus (GPa)"
+BAND_GAP, MBJ_GAP = "Band gap (eV)", "Band gap, MBJ (eV)"
+BULK, SHEAR = "Bulk modulus (GPa)", "Shear modulus (GPa)"
 DENSITY, MOMENT = "Density (g/cm³)", "Magnetic moment (μB per cell)"
 FORMATION, ABOVE_HULL = "Formation energy (eV/atom)", "Hull distance (eV/atom)"
 EXFOLIATION, CRITICAL = "Exfoliation energy (meV/atom)", "Superconducting Tc (K)"
 _PROPERTIES = (
+    (MBJ_GAP, r"mbj|tb-?mbj|becke"),
     (BULK, r"bulk modul\w+|stiff\w*|soft\w*"),
     (SHEAR, r"shear"),
     (DENSITY, r"density|densest|heaviest|lightest"),
@@ -110,13 +114,15 @@ _KNOWN = {formula.lower(): formula for formula in _COMPOUNDS.values() if len(for
 }
 _DIGITS = {name: str(number) for number, name in enumerate(
     "zero one two three four five six seven eight nine".split())}
-_COMPOUND_END = r"\s+(?:\w*(?:ide|ate|ite)s?)\b"
+_COMPOUND_END = (r"\s+(?!(?:substrate|plate|side|inside|wide|site|create|calculate|generate|separate)s?\b)"
+                 r"\w*(?:ide|ate|ite)s?\b")
 # Words of a sentence and names of files that are also a row of element symbols.
 _START = {"I", "In", "As", "He", "No", "At", "Be", "Am"}
 _NOT_FORMULAS = {"CIF", "SOC", "OK", "PBS"}
 # English words that are also formulas: say "gallium phosphide" or spell G A P.
 _ENGLISH = {"tin", "gap", "inn", "alas"}
 _PUNCTUATION = ".,;:?!\"'"
+_NOT_HERE = r"molecular dynamics|phonons?|anneal\w*|melt\w*"
 _NUMBER = r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
 
 
@@ -129,6 +135,7 @@ class Command:
     repeats: tuple[int, int, int] | None = None
     element: str | None = None  # atom to remove or replace
     replacement: str | None = None
+    steps: tuple[Step, ...] = ()
     elements: tuple[str, ...] = ()
     quantity: str | None = None  # one of PROPERTIES
     low: float | None = None
@@ -149,7 +156,7 @@ def read(text: str, spoken: bool = False) -> Command:
         raise ValueError("Write or say a command, for example: XRD of NaCl.")
     if units_wanted := _units(text):
         return units_wanted
-    original, text = text, _names_to_formulas(text)
+    original = text = _names_to_formulas(text)  # keeps only names that are not clear
     if spoken:
         text = _spoken_formulas(_spoken_numbers(text))
     tool = next((t for t, words in _WORDS if _has(words, text)), DATABASE)
@@ -159,6 +166,18 @@ def read(text: str, spoken: bool = False) -> Command:
         return Command(tool, _topic(text))
     if tool in (DATABASE, VIEW) and (wanted := _search(text)):
         return wanted
+    if tool in CRYSTAL_TOOLS:
+        check_possible(text)
+    text = re.sub(r"(\d)\s*K\b(?!\s*-?\s*dop)", r"\1 kelvin", text)  # a temperature, not potassium
+    if tool in CRYSTAL_TOOLS and tool not in (MATCH, INTERFACE):
+        text, number = _dopants(text), steps.count(text)
+        # With one step, the other parts are still read, so that nothing is left out without a word.
+        if number and len(steps.split(text)) > 1 or number > 1:
+            command = _steps(text, original, spoken)
+            if len(command.steps) > 1:
+                return command
+    elif len(steps.split(text)) > 1 and _has("then", text):
+        raise ValueError(f"\"{tool}\" cannot be combined with other steps. Write it as a command of its own.")
 
     planes = ()
     if tool in (SURFACE, INTERFACE):
@@ -166,33 +185,121 @@ def read(text: str, spoken: bool = False) -> Command:
     else:
         text = re.sub(r"\(\s*-?\d[ ,]*-?\d[ ,]*-?\d\s*\)", " ", text)
     text, repeats = _repeats(text)
-    if tool == DEFECT:
-        # "N-doped" names an atom. The added word keeps "In doped" from being read as the start of a sentence.
-        text = re.sub(r"\b([A-Z][a-z]?)(?:[-–]|\s+)(?=dop)", r"insert \1 ", text)
     formulas = _formulas(text, hyphens=tool in (HULL, INTERFACE))
     if not formulas and not spoken:
         text = _spoken_formulas(text)  # e.g. "nacl"
         formulas = _formulas(text)
     if not formulas:
-        if name := re.search(rf"\b(?:{'|'.join(_NAMES)}){_COMPOUND_END}", original, re.IGNORECASE):
-            raise ValueError(f"\"{name[0]}\" is not in the app's list of names, or it can be more than one "
-                             "compound. Write its formula, for example Fe2O3.")
-        raise ValueError("No formula was found. Write it with capital letters, for example: XRD of NaCl.")
+        _no_formula(original)
 
     if tool == HULL:
         elements = _elements(formulas)
-        if len(elements) != 2:
-            raise ValueError("A phase diagram needs two elements, for example: phase diagram of Ni and Al.")
+        if len(elements) not in (2, 3):
+            raise ValueError("A phase diagram needs two or three elements, for example: phase diagram of Ni and Al.")
         return Command(tool, text, elements=elements)
     if tool == INTERFACE:
         if len(formulas) < 2:
             raise ValueError("An interface needs two crystals, for example: interface of GaN and AlN.")
         return Command(tool, text, tuple(formulas[:2]), planes[:2])
     element = replacement = None
+    if tool != INTERFACE:
+        _unclear_name(original)  # else the crystal of "O vacancy in iron oxide" would be oxygen
     if tool == DEFECT:
         element, replacement, formulas = _defect(text, formulas)
     # The last formula is the crystal, as in "oxygen vacancy in TiO2".
     return Command(tool, text, (formulas[-1],), planes[:1], repeats, element, replacement)
+
+
+def check_possible(text: str) -> None:
+    """Refuse work that needs other programs, instead of showing something else. Papers about it are fine."""
+    other = re.search(rf"\b(?:{_NOT_HERE})\b", text, re.IGNORECASE)
+    if other and not _has(r"papers?|articles?|literature|publi\w+", text):
+        raise ValueError(f"This page cannot do \"{other[0]}\". See the examples for what it can do.")
+
+
+def _no_formula(original: str) -> None:
+    _unclear_name(original)
+    raise ValueError("No formula was found. Write it with capital letters, for example: XRD of NaCl.")
+
+
+def _unclear_name(original: str) -> None:
+    if name := re.search(rf"\b(?:{'|'.join(_NAMES)}){_COMPOUND_END}", original, re.IGNORECASE):
+        raise ValueError(f"\"{name[0]}\" is not in the app's list of names, or it can be more than one "
+                         "compound. Write its formula, for example Fe2O3.")
+
+
+def _steps(text: str, original: str, spoken: bool) -> Command:
+    """Read e.g. "GaN, 2x2x1 supercell, remove one Ga, then XRD"."""
+    parts = steps.split(text)
+    _unclear_name(original)
+    if not spoken and all(f in _ELEMENTS for part in parts for f in formulas_in(part)):
+        parts = [_spoken_formulas(part) for part in parts]
+    found = [f for part in parts for f in formulas_in(part)]
+    if not found:
+        _no_formula(original)
+    compounds = list(dict.fromkeys(f for f in found if len(_elements([f])) > 1))
+    if len(compounds) > 1:
+        raise ValueError(f"Steps work on one crystal, but the command names {' and '.join(compounds)}.")
+    if compounds:
+        crystal = compounds[0]
+    else:
+        crystal = _element_crystal(parts)
+    return Command(STEPS, text, (crystal,), steps=steps.read(", ".join(parts), crystal, steps.ordered(text)))
+
+
+def _element_crystal(parts: list[str]) -> str:
+    """Find a crystal of one element. In "remove O, then XRD" there is none."""
+    changes = f"{steps.VACANCY}|{steps.EXCHANGE}"
+    for part in parts:
+        if (found := formulas_in(part)) and not steps.has(changes, part):
+            return found[0]
+    first = next(part for part in parts if formulas_in(part))
+    if steps.has(steps.EXCHANGE, first):  # e.g. "P-doped Si"
+        return _defect(first, formulas_in(first))[2][0]
+    if named := re.search(r"\b(?:in|from|of)\s+([A-Z][a-z]?)\b", first):
+        return named[1]
+    raise ValueError("Name the crystal first, for example: TiO2, remove O, then XRD.")
+
+
+def read_steps(text: str, crystal: str) -> tuple[steps.Step, ...]:
+    """Read steps for a crystal that is already chosen."""
+    return steps.read(_dopants(_names_to_formulas(" ".join(text.split()))), crystal)
+
+
+def known_words(text: str) -> list[str]:
+    """Return the numbers and formulas of a text. With them, one can see what a plan added to a request."""
+    text = _names_to_formulas(" ".join(text.split()))
+    text = re.sub(r"\(\s*(-?\d)[ ,]+(-?\d)[ ,]+(-?\d)\s*\)", r"\1\2\3", text)  # (1 1 0) is 110
+    numbers = re.findall(r"(?<![A-Za-z\d.])\d+(?:\s*x\s*\d+)*(?:\.\d+)?", text)
+    return [number.replace(" ", "") for number in numbers] + _formulas(text, hyphens=True)
+
+
+def formulas_in(part: str) -> list[str]:
+    # Repeats and planes are taken out, and a word is added, because each part is not a new sentence.
+    return _formulas(re.sub(r"[(\[][\d ,-]+[)\]]", " ", part))
+
+
+def planes_in(part: str) -> tuple[tuple[int, int, int], ...]:
+    return _planes(part, 1)[1]
+
+
+def defect_in(part: str, crystal: str) -> tuple[str | None, str | None]:
+    """Return the atom to change and its replacement for one step."""
+    # An earlier step can have added an atom that the crystal did not have.
+    formulas = formulas_in(part)
+    if crystal not in formulas:
+        part, formulas = f"{part} in {crystal}", [*formulas, crystal]
+    element, new, _ = _defect(part, formulas)
+    if element is None:
+        before = re.split(r"\b(?:with|by)\b", part, maxsplit=1, flags=re.IGNORECASE)[0] if new else part
+        named = [f for f in formulas_in(before) if f in _ELEMENTS and f != new]
+        element = named[-1] if named else None
+    return element, new
+
+
+def _dopants(text: str) -> str:
+    """Write "N-doped" as "insert N doped": it names an atom, and "In" is not the start of a sentence."""
+    return re.sub(r"(?<!insert )\b([A-Z][a-z]?)(?:[-–]|\s+)(?=dop)", r"insert \1 ", text)
 
 
 def _has(words: str, text: str) -> bool:
@@ -320,7 +427,7 @@ def _defect(text: str, formulas: list[str]) -> tuple[str | None, str | None, lis
         f for f in formulas if len(_elements([f])) > 1]
     crystal = (compounds or hosts or formulas)[-1]
     inside = _elements([crystal])
-    if _has(r"vacanc(?:y|ies)", text):
+    if _has(steps.VACANCY, text):
         return next((f for f in formulas if f != crystal and f in inside), None), None, [crystal]
 
     named = re.match(r"\s*(\S+)", after[0]) if hosts else None

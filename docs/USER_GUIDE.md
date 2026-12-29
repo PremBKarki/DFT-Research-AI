@@ -79,7 +79,9 @@ its fields by hand. Turn on **Read answers aloud** to hear the result.
 | `interface of GaN (001) and AlN (001)` | Film on a substrate in the smallest common cell, with the strain |
 | `VASP inputs for ScN` | INCAR, KPOINTS and POSCAR; add more files for many materials at once |
 | `stiffest material with Si and O`, `materials with Ga and N and band gap above 1` | Table from JARVIS-DFT |
-| `phase diagram of nickel and aluminum` | Formation energies and stable compounds (Materials Project) |
+| `highest MBJ band gap with Ga and N` | The same with band gaps of the functional MBJ, usually closer to experiment |
+| `phase diagram of nickel and aluminum`, `phase diagram of Ti, Al and N` | Stable compounds of two or three elements (Materials Project) |
+| `GaN, 2x2x1 supercell, remove one Ga, then XRD` | Several steps: each one uses the result of the step before |
 | `papers about ScN monolayers` | Papers with links |
 | `convert 5 eV to kJ/mol` | Energy, length, pressure, surface energy and force |
 
@@ -92,6 +94,13 @@ its fields by hand. Turn on **Read answers aloud** to hear the result.
   app starts with the one most like the new atom in electronegativity and tells you.
 - Planes have one digit for each index. For hexagonal crystals, four indices such as (10-10) also work; the
   third is dropped, so the answer says 1 0 0. An unclear plane is refused.
+- Several steps: supercell, remove or replace one atom, surface, XRD, distances and VASP inputs, at most 8. A step
+  that the app does not understand is refused, never left out. If you write no "then", the app puts the supercell
+  before the defect and shows the order. If a step fails, the next ones are not done.
+- Not every entry has an MBJ band gap. A missing value stays missing.
+- **Let the AI plan it** turns a goal in your own words into commands. The AI starts nothing and calculates nothing:
+  the app checks each command, marks what the AI chose itself, and you press **Run**. In our test with the free AI,
+  2 of 16 plans missed a part of the goal, so compare the plan with your goal. Not in the online demo.
 - Check which database entry is chosen. A formula can have several phases.
 - XRD intensities have no heat vibration or preferred orientation. Compare the angles first.
 - The match of a measured pattern is a first look, not a Rietveld refinement. The file needs two columns, 2θ
@@ -100,6 +109,21 @@ its fields by hand. Turn on **Read answers aloud** to hear the result.
   interfaces several distances and sideways positions.
 - The property search reads at most 200 entries and tells you if there are more.
 - The app has no machine-learning predictions and no analysis of microscope images.
+
+## Check references
+
+Open **Literature Search**, tab **Check references**, and paste a reference list or BibTeX, for example from a text
+that an AI wrote. The app compares each reference with doi.org and Crossref, without an AI. At most 30 at once;
+each takes about 10 seconds or more.
+
+| Result | Meaning |
+| --- | --- |
+| Found | The publication exists and the details fit. Retracted papers are marked |
+| Differences | The publication exists, but the title, first author, year, volume or page differs, or the DOI is wrong |
+| Not found | No record fits. Look by hand: Crossref misses many books, theses and older papers |
+| Not checked | A service did not answer. Try again later |
+
+"Found" does not mean that the paper supports your statement. Open it and read it.
 
 ## Work with several agents
 

@@ -26,6 +26,10 @@ _cache_lock = threading.Lock()
 class ServiceError(Exception):
     """A problem with an outside service, in words that can be shown to the user."""
 
+    def __init__(self, text: str, status: int | None = None) -> None:
+        super().__init__(text)
+        self.status = status  # of the web request, e.g. 404
+
 
 def fetch(
     service: str, url: str, params: dict | None = None, accept: str = "", timeout: float = 30
@@ -82,7 +86,7 @@ def _get(
         raise ServiceError(f"{service}: the request limit was reached. Try again later.")
     if not response.is_success:
         log.error("%s: status %s", service, response.status_code)
-        raise ServiceError(f"{service} returned an error ({response.status_code}).")
+        raise ServiceError(f"{service} returned an error ({response.status_code}).", response.status_code)
     return response
 
 

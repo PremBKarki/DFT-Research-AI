@@ -13,6 +13,8 @@ import streamlit as st
 LIGHT = ("#1824e4", "#c01800", "#0c9c9c", "#b48400", "#900090", "#0c6c3c", "#9c78fc", "#fc4884")
 DARK = ("#6090fc", "#e4003c", "#3ca884", "#d88400", "#905490", "#007800", "#9c00fc", "#f03ccc")
 DASHES = {"solid": "-", "dash": "--", "dot": ":"}
+# Places of the names at the corners of a triangle: left, right and top
+_CORNERS = ((0.0, -0.04, "top"), (1.0, -0.04, "top"), (0.5, 3**0.5 / 2 + 0.04, "bottom"))
 SYMBOLS = (("circle", "o"), ("square", "s"), ("diamond", "D"), ("triangle-up", "^"))
 
 
@@ -39,6 +41,8 @@ class Plot:
     names: list[str] | None = None  # formulas of materials that x counts, instead of a quantity
     zero_x: bool = False  # mark x = 0
     zero_y: bool = False
+    corners: tuple[str, ...] = ()  # names at the corners of a triangle with the side 1, instead of axes
+    notes: list[tuple[float, float, str]] = field(default_factory=list)  # formulas beside points
 
 
 def show(plot: Plot, key: str) -> None:
@@ -72,7 +76,7 @@ def interactive(plot: Plot):
             line={"color": colors[line.color % len(colors)], "width": 2, "dash": line.dash},
             marker={"size": 9, "symbol": SYMBOLS[line.symbol][0]},
             hovertemplate=("%{text}<br>" if line.labels else "")
-            + ("%{y:.4g}" if plot.names else "%{x:.4g}, %{y:.4g}"),
+            + ("" if plot.corners else "%{y:.4g}" if plot.names else "%{x:.4g}, %{y:.4g}"),
         )
     for place, _ in plot.ticks:
         figure.add_vline(x=place, line_width=1, line_color=guide, opacity=0.5)
@@ -81,7 +85,7 @@ def interactive(plot: Plot):
     if plot.zero_y:
         figure.add_hline(y=0, line_width=1, line_dash="dash", line_color=guide)
     figure.update_layout(
-        height=480,
+        height=620 if plot.corners else 480,
         margin={"l": 10, "r": 10, "t": 30, "b": 10},
         showlegend=len(plot.lines) > 1,
         legend={"orientation": "h", "y": 1.02, "yanchor": "bottom"},
@@ -94,6 +98,13 @@ def interactive(plot: Plot):
             ticktext=[name for _, name in plot.ticks],
             showgrid=False,
         )
+    if plot.corners:
+        figure.update_xaxes(visible=False, range=(-0.1, 1.1))
+        figure.update_yaxes(visible=False, range=(-0.1, 0.96), scaleanchor="x")
+        for (x, y, side), name in zip(_CORNERS, plot.corners, strict=True):
+            figure.add_annotation(x=x, y=y, text=f"<b>{name}</b>", showarrow=False, yanchor=side)
+    for x, y, name in plot.notes:
+        figure.add_annotation(x=x, y=y, text=re.sub(r"(\d+)", r"<sub>\1</sub>", name), showarrow=False, yshift=14)
     if plot.names:
         figure.update_xaxes(tickvals=list(range(len(plot.names))), ticktext=[re.sub(r"(\d+)", r"<sub>\1</sub>", n) for n in plot.names],
                             range=(-0.5, len(plot.names) - 0.5))
@@ -131,6 +142,16 @@ def export(plot: Plot, kind: str) -> bytes:
             [place for place, _ in plot.ticks], [name for _, name in plot.ticks]
         )
         axes.set_xlim(plot.ticks[0][0], plot.ticks[-1][0])
+    if plot.corners:
+        axes.set_axis_off()
+        axes.set_aspect("equal")
+        axes.set_xlim(-0.1, 1.1)
+        axes.set_ylim(-0.1, 0.96)
+        for (x, y, side), name in zip(_CORNERS, plot.corners, strict=True):
+            axes.text(x, y, name, ha="center", va=side, fontweight="bold")
+    for x, y, name in plot.notes:
+        axes.annotate(re.sub(r"(\d+)", r"$_{\1}$", name), (x, y), xytext=(0, 5), textcoords="offset points",
+                      ha="center", fontsize=8)
     if plot.names:
         names = [re.sub(r"(\d+)", r"$_{\1}$", name) for name in plot.names]
         axes.set_xticks(range(len(names)), names)
