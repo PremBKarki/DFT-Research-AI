@@ -182,7 +182,7 @@ def _plan(claude, request, *plans):
 
 def test_every_command_in_the_prompt_can_be_read():
     listed = [line[2:] for line in toolkit_planner.ROLE.split("Properties for")[0].splitlines() if line.startswith("- ")]
-    assert len(listed) == 18
+    assert len(listed) == 19
     assert {commands.read(text).tool for text in listed} == set(commands.TOOLS) - {commands.MATCH}
 
 
@@ -201,6 +201,31 @@ def test_unreadable_plan_is_corrected_once(claude):
     assert planned[0].problem and not planned[0].tool and len(claude.requests) == 4  # it stops
 
 
+def test_incomplete_plan_is_corrected_or_named(claude):
+    goal = "VASP input files for N-doped TiO2 in a 2x2x2 supercell"
+    short, whole = "TiO2, 2x2x2 supercell, replace O with N", "TiO2, 2x2x2 supercell, replace O with N, then VASP inputs"
+    planned, _, _ = _plan(claude, goal, [short], [whole])
+    assert [p.text for p in planned] == [whole] and toolkit_planner.left_out(planned, goal) == []
+    assert "VASP inputs that the user asked for is missing" in claude.requests[1]["body"]["messages"][0]["content"]
+    planned, _, _ = _plan(claude, goal, [short], [short])
+    assert toolkit_planner.left_out(planned, goal) == ["VASP inputs"]
+
+
+def test_single_values_become_one_comparison(claude):
+    planned, _, _ = _plan(claude, "Which is denser, PbTe or Bi2Te3?", ["density of PbTe", "XRD of PbTe", "density of Bi2Te3"])
+    assert [p.text for p in planned] == ["compare density of PbTe, Bi2Te3", "XRD of PbTe"]
+    for quantity in commands._NOT_IN_DATABASE_TOOL:  # each merged command can be read again
+        name = quantity.split(" (")[0].lower()
+        [merged], _, _ = _plan(claude, "Si or Ge?", [f"{name} of Si", f"{name} of Ge"])
+        again = commands.read(merged.text)
+        assert (again.formulas, again.quantity) == (("Si", "Ge"), quantity)
+
+
+def test_copied_example_is_dropped(claude):
+    assert _plan(claude, "What is the weather in Kathmandu?", ["Database values of GaN"])[0] == []
+    assert len(_plan(claude, "Data of gallium nitride", ["Database values of GaN"])[0]) == 1
+
+
 def test_goals_without_a_tool(claude):
     claude.plans[:] = [{"topic": "something else", "commands": ["XRD of GaN"], "note": "weather"}]
     assert toolkit_planner.plan(get_provider(get_settings()), "Weather in Kathmandu?")[0] == []
@@ -212,8 +237,9 @@ def test_goals_without_a_tool(claude):
 def test_planner_on_the_page(claude, database, monkeypatch):
     claude.plans[:] = [{"topic": "materials", "commands": ["XRD of NaCl"], "note": "ok"}]
     app = _say(monkeypatch, "Si", material(silicon()))
-    app.text_area[0].input("pattern of table salt")
+    app.text_area[0].input("pattern of table salt and VASP files")
     next(b for b in app.button if b.label == "Plan").click().run()
+    assert any("leaves out a part of your goal: VASP inputs" in w.value for w in app.warning)
     assert not app.exception and app.chat_message[0].markdown[0].value == "Si"  # nothing ran by itself
     monkeypatch.setattr(materials_database, "search", lambda _: SearchResult([material(nacl())], []))
     app.button(key="toolkit_plan_0").click().run()

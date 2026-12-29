@@ -102,8 +102,9 @@ its fields by hand. Turn on **Read answers aloud** to hear the result.
   before the defect and shows the order. If a step fails, the next ones are not done.
 - Not every entry has an MBJ band gap. A missing value stays missing.
 - **Let the AI plan it** turns a goal in your own words into commands. The AI starts nothing and calculates nothing:
-  the app checks each command, marks what the AI chose itself, and you press **Run**. In our test with the free AI,
-  2 of 16 plans missed a part of the goal, so compare the plan with your goal. Not in the online demo.
+  the app checks each command, marks what the AI chose itself, and you press **Run**. If a part of your goal,
+  such as VASP inputs, is missing in the plan, the app asks the AI once more and then tells you. In our tests with the
+  free AI, about 1 of 6 plans was still wrong or incomplete, so compare the plan with your goal. Not in the online demo.
 - Check which database entry is chosen. A formula can have several phases.
 - XRD intensities have no heat vibration or preferred orientation. Compare the angles first.
 - The match of a measured pattern is a first look, not a Rietveld refinement. The file needs two columns, 2θ

@@ -5,13 +5,14 @@ The idea that an AI only chooses among fixed tools is known from AGAPI
 app reads each command with its own rules, and the user starts it.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from core.llm import Provider
-from tools import commands
+from tools import commands, steps
 
 MAX_COMMANDS = 5
 
@@ -34,6 +35,7 @@ These are all forms of commands; copy them and change only formulas, elements, n
 - materials with Ga and N and band gap above 1
 - highest bulk modulus with Si and O
 - compare band gaps of GaN and AlN
+- compare bulk modulus of W, Cu and Al
 - phase diagram of Ni and Al
 - phase diagram of Ti, Al and N
 - papers about ScN monolayers
@@ -50,8 +52,10 @@ Rules:
 - Use as few commands as possible. Never write the same command twice.
 - Steps that change a crystal in turn belong in one command, separated by commas.
 - Make the supercell before a vacancy or a replacement. Cut a surface before both.
-- To compare one property of several materials, write one "compare" command. For patterns or structures, \
-write one command for each material.
+- To compare a property of materials that the user names, write one "compare" command with all of them. \
+"Highest ... with" is only for a search among unknown materials.
+- To compare diffraction patterns, write one "XRD of" command for each material. To compare crystal structures, \
+write one "Database values of" command for each.
 - Write chemical formulas, not names. If the material is not clear, use a search or give no command.
 - The app cannot do molecular dynamics, phonons or predictions by machine learning. For these, and for \
 anything that is not science of materials, the list of commands is empty.
@@ -60,6 +64,7 @@ anything that is not science of materials, the list of commands is empty.
 Examples of goals and their commands:
 - "How does boron doping change the pattern of silicon?": "XRD of Si", then "Si, 2x2x2 supercell, replace Si \
 with B, then XRD"
+- "Do MgO, CaO and SrO differ in formation energy?": "compare formation energy of MgO, CaO and SrO"
 - "Is there a stable compound of iron and tungsten?": "phase diagram of Fe and W"
 - "Which semiconductor with zinc has the widest gap?": "highest band gap with Zn"
 - "I need input files for a sulfur vacancy in MoS2": "MoS2, 3x3x1 supercell, remove S, then VASP inputs"
@@ -73,6 +78,11 @@ class Plan(BaseModel):
     note: str = Field(description="One short sentence, without any result")
 
 
+_EXAMPLES = {line[2:].strip() for line in ROLE.split("Properties for")[0].splitlines() if line.startswith("- ")}
+# Work that a request can name. A small AI sometimes leaves out one of several parts.
+_PARTS = {"XRD": r"xrd|x-?rays?|diffraction", "VASP inputs": r"vasp|incar|kpoints", "vacancy": steps.VACANCY,
+          "replacement": steps.EXCHANGE, "MBJ band gap": r"mbj",
+          "supercell": r"\d+\s*(?:x|×|by)\s*\d+\s*(?:x|×|by)\s*\d+"}
 _ANIONS = {"oxide": "O", "nitride": "N", "carbide": "C", "sulfide": "S", "sulphide": "S", "chloride": "Cl",
            "fluoride": "F", "boride": "B", "hydride": "H", "phosphide": "P", "selenide": "Se", "telluride": "Te"}
 
@@ -86,22 +96,34 @@ class Planned:
 
 
 def plan(provider: Provider, request: str) -> tuple[list[Planned], str, str]:
-    """Return the commands, a note and the model. The AI may correct unreadable commands once.
+    """Return the commands, a note and the model. The AI may correct unreadable or incomplete plans once.
 
     Raises ValueError if the app has no tool for the request.
     """
     commands.check_possible(request)
     form, info = provider.extract(ROLE, request, Plan)
     planned = _checked(form, request)
-    if problems := [p for p in planned if p.problem]:
-        listed = "\n".join(f"- {p.text}: {p.problem}" for p in problems)
+    if faults := _faults(planned, request):
         again, info = provider.extract(
-            ROLE, f"{request}\n\nThe app could not read these commands of your first plan:\n{listed}\n"
-                  "Write the whole plan again with correct commands.", Plan)
+            ROLE, f"{request}\n\nYour first plan was: {'; '.join(p.text for p in planned)}\nIt has these faults:\n"
+                  + "\n".join(f"- {fault}" for fault in faults) + "\nWrite the whole plan again without them.", Plan)
         second = _checked(again, request)
-        if sum(bool(p.problem) for p in second) < len(problems):
+        if second and len(_faults(second, request)) < len(faults):
             form, planned = again, second
     return planned, " ".join(form.note.split())[:300], info.model
+
+
+def _faults(planned: list[Planned], request: str) -> list[str]:
+    unreadable = [f"The app could not read \"{p.text}\": {p.problem}" for p in planned if p.problem]
+    return unreadable + [f"The {part} that the user asked for is missing." for part in left_out(planned, request)]
+
+
+def left_out(planned: list[Planned], request: str) -> list[str]:
+    """Return the parts that the request names but no command contains."""
+    if not planned or any(p.tool == commands.PAPERS for p in planned):
+        return []
+    text = "; ".join(p.text for p in planned)
+    return [part for part, words in _PARTS.items() if steps.has(words, request) and not steps.has(words, text)]
 
 
 def _checked(form: Plan, request: str) -> list[Planned]:
@@ -119,5 +141,28 @@ def _checked(form: Plan, request: str) -> list[Planned]:
         except ValueError as error:
             problem = str(error)
         added = [word for word in commands.known_words(text) if word not in wanted]
+        if text in _EXAMPLES and set(re.findall(r"[A-Z][a-z]?", " ".join(added))) and not any(
+                word in wanted for word in commands.known_words(text)):
+            continue  # an example of the instructions that has nothing to do with the request
         result.append(Planned(text[:300], tool, problem, tuple(dict.fromkeys(added))))
-    return result[:MAX_COMMANDS]
+    return _merged(result)[:MAX_COMMANDS]
+
+
+def _merged(planned: list[Planned]) -> list[Planned]:
+    """Turn "density of PbTe" and "density of Bi2Te3" into one comparison."""
+    groups: dict[str, list[tuple[int, str]]] = {}
+    for place, item in enumerate(planned):
+        if item.tool == commands.COMPARE:
+            command = commands.read(item.text)
+            if len(command.formulas) == 1 and command.entry is None:
+                groups.setdefault(command.quantity, []).append((place, command.formula))
+    result: list[Planned | None] = list(planned)
+    for quantity, found in groups.items():
+        if len(found) < 2:
+            continue
+        text = f"compare {quantity.split(' (')[0].lower()} of {', '.join(formula for _, formula in found)}"
+        added = tuple(dict.fromkeys(word for place, _ in found for word in planned[place].added))
+        for place, _ in found:
+            result[place] = None
+        result[found[0][0]] = Planned(text, commands.COMPARE, "", added)
+    return [item for item in result if item]

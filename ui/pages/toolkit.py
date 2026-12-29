@@ -91,14 +91,20 @@ def _planner() -> None:
             try:
                 provider = get_provider(get_settings())
                 with st.spinner("Planning..."):
-                    st.session_state["toolkit_plan"] = load_agent("toolkit_planner").plan(provider, goal.strip())
+                    planner = load_agent("toolkit_planner")
+                    plan = planner.plan(provider, goal.strip())
+                    st.session_state["toolkit_plan"] = (*plan, planner.left_out(plan[0], goal))
             except (LLMError, ValueError) as error:
                 st.error(escape(str(error)))
         if "toolkit_plan" not in st.session_state:
             return
-        planned, note, model = st.session_state["toolkit_plan"]
+        planned, _, model, missing = st.session_state["toolkit_plan"]
         if not planned:
-            st.info("The AI found no command of this page for your goal." + (f" Its note: {escape(note)}" if note else ""))
+            # Its note is not shown: a small AI writes answers from memory there.
+            st.info("The AI found no command of this page for your goal. Name the materials or the property, or "
+                    "write a command yourself.")
+        if missing:
+            st.warning(f"The plan leaves out a part of your goal: {', '.join(missing)}.")
         for number, command in enumerate(planned):
             left, right = st.columns([5, 1], vertical_alignment="center")
             left.markdown(f"**{number + 1}. {escape(command.text)}**")
