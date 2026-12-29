@@ -119,7 +119,7 @@ def neighbours(structure, tolerance: float = 1.15) -> list[dict]:
     Two atoms count as neighbours when their distance is at most `tolerance` times the
     sum of their covalent radii. This is a geometric rule, not proof of a bond.
     """
-    from pymatgen.analysis.molecule_structure_comparator import CovalentRadius
+    from pymatgen.core.molecule_structure_comparator import CovalentRadius
 
     symbols = [site.specie.symbol for site in structure]
     radii = {s: CovalentRadius.radius.get(s) for s in set(symbols)}
