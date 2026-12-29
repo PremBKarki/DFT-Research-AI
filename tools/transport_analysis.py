@@ -115,6 +115,7 @@ def assess(data: Transport) -> list[Finding]:
     if "average" in data.seebeck:
         found.append(warning("A .trace file has only averages over x, y and z. For a layer, use the "
                              ".condtens file and look at x and y."))
-    found.append(warning("For a layer with vacuum, conductivity and thermal conductivity are diluted. "
+    found.append(warning("For a layer with vacuum, conductivity, thermal conductivity and power "
+                         "factor are diluted. "
                          "Multiply by cell height / layer thickness and state the thickness used."))
     return found

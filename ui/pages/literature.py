@@ -124,7 +124,9 @@ def _deep_papers(query: str, papers) -> None:
         st.info("No papers found. Try fewer or other keywords.")
         return
     st.caption("The same paper from several databases is shown once. Papers that several databases "
-               "rank high come first. Only OpenAlex reports retracted papers.")
+               "rank high come first. Only OpenAlex reports retracted papers. Data: Semantic Scholar "
+               "(semanticscholar.org), arXiv, OpenAlex, Crossref and the other services under "
+               "Databases.")
     shown = st.session_state["deep_shown"]
     _show_papers(papers[:shown], "deep_save", numbered=True)
     if shown < len(papers) and st.button("Show more"):

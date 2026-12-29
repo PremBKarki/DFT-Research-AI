@@ -56,6 +56,11 @@ def show(plot: Plot, key: str) -> None:
 
 def interactive(plot: Plot):
     import plotly.graph_objects as go
+    import plotly.io as pio
+
+    # Plotly would use orjson, whose versions up to 3.13.0 can write outside their memory
+    # (CVE-2026-111186, CVE-2026-120506). Names in a plot can come from uploaded files.
+    pio.json.config.default_engine = "json"
 
     dark = st.context.theme.type == "dark"
     colors, guide = (DARK, "#9c9c9c") if dark else (LIGHT, "#666666")

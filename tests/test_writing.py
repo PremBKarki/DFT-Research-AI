@@ -167,10 +167,10 @@ def test_manuscript_files():
 @pytest.mark.skipif(not latex.available(), reason="needs MiKTeX or TeX Live")
 @pytest.mark.parametrize("report", [False, True])
 def test_pdf_is_created(report):
-    import pymupdf
+    from pypdf import PdfReader
 
     pdf = latex.to_pdf(_files(details(), data(), report))
-    text = "".join(page.get_text() for page in pymupdf.open(stream=pdf))
+    text = "".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
     assert "0.500" in text and "??" not in text and "[?]" not in text
     assert report or "Two-dimensional crystals of" in text
 

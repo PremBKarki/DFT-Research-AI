@@ -6,7 +6,7 @@ python-dotenv>=1.2,<2
 anthropic>=2.25,<3
 
 # Phase 3: papers and databases
-pymupdf>=2.3,<3
+pypdf[crypto]>=7.4,<8
 
 # Phase 4: structures and DFT files
 pymatgen-core>=2026.12,<2027.12

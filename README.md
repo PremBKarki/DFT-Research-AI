@@ -3,9 +3,14 @@
 A research assistant for computational materials science, focused on Density
 Functional Theory (DFT), MXenes and VASP calculations.
 
-**Status: all 9 phases are finished.** The 28 pages and 27 agents are implemented. Calculations
+**Status: all 9 phases are finished.** The 30 pages and 27 agents are implemented. Calculations
 themselves run outside this app, on Linux workstations or clusters. New here? Read the
 [user guide](docs/USER_GUIDE.md).
+
+**How far can you trust it?** Formulas are tested against exact cases and published reference values,
+and runs with different settings are reported. This does not replace convergence tests or your own
+check: see [what was checked, and what was not](docs/LAUNCH_CHECKLIST.md). AI texts can be wrong; the
+small free model often is.
 
 ## Install (Windows 10/11)
 
@@ -44,6 +49,9 @@ contains only public example files and never uses AI. How to publish it: [docs/O
 ## Use
 
 - **Dashboard:** recent projects and development progress.
+- **Calculation Overview:** all VASP calculations in `data/calculations` in one table: finished and
+  converged or not, energy, lattice constant, method and k-points. Limits: it needs `OUTCAR`, and "OK"
+  does not mean that the settings are good enough.
 - **AI Research Assistant:** ask about DFT theory, methods and planning. Conversations are
   saved in the local database. Under **Workflows**, several agents work on the same data at the
   same time and the Research Agent combines their reports: explain up to six calculation folders,
@@ -75,6 +83,10 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   programs, not with real VASP or QE.
 - **Structure Analysis:** lattice, symmetry, neighbour distances, layer thickness, vacuum, and
   primitive, conventional or supercells, from POSCAR, CONTCAR or CIF.
+- **Lattice Scan:** equilibrium lattice constant and stiffness from five or more runs at different
+  cell sizes (third-order Birch-Murnaghan fit), for crystals (GPa) and for layers with fixed c (N/m).
+  Limits: the shape of the cell must stay the same, and only `OUTCAR` files are read. For a crystal that
+  is not cubic, the stiffness is only an upper limit of the bulk modulus.
 - **VESTA Visualization:** export structures and spin densities for the VESTA program.
 - **Property pages:** put each calculation in its own folder in `data/calculations`, or upload
   its files. Plots can be saved as PNG, PDF, SVG and CSV, and results as JSON with the settings
@@ -90,12 +102,13 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   | Transport | `.condtens` or `.trace` from BoltzTraP or BoltzTraP2 | σ, S, κₑ, 2D mobility |
 
   For layers, elastic constants are given in N/m, and absorbance and 2D polarizability do not
-  depend on the vacuum. Limits: spectra of metals lack the free-electron (Drude) part; the
+  depend on the vacuum. The DOS must come from a static run: VASP divides the DOS of a relaxation by
+  `NSW`, and the app refuses it. Limits: spectra of metals lack the free-electron (Drude) part; the
   relaxation time in transport is your assumption; orbital-projected bands and band structures
   split over several folders are not supported; from Quantum ESPRESSO, only structure, moment, bands and DOS are read.
 - **Energy pages:** energies come from `OUTCAR` files in `data/calculations`, or can be typed.
-  Runs with different ENCUT, functional, POTCAR or U values are reported, because their energies
-  must not be combined.
+  Runs with different ENCUT, functional, POTCAR, U, J, charge or van der Waals settings are reported,
+  because their energies must not be combined. Different smearing, `PREC` or `LASPH` gives a warning.
 
   | Page | Needs | Gives |
   | --- | --- | --- |
@@ -140,7 +153,8 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   GPAW, CP2K and WIEN2k. Limits: these results cannot be used on the property and energy pages,
   which read VASP files; band structures and DOS of these programs are not plotted; the GPAW
   reader follows its source code and was not tested with a real output.
-- **Settings:** choose free or paid AI, test the connection, and see where your data is stored.
+- **Settings:** choose free or paid AI, test the connection, download a backup of everything except
+  the calculations, and see where your data is stored.
 - **Light/dark theme:** use the menu at the top right, under Settings.
 
 ## AI: free or paid
@@ -200,7 +214,7 @@ its own database.
 | `agents/` | Working agents |
 | `tools/` | Search, file reading, checks and calculations, without AI |
 | `core/resources.py`, `core/search_engines.py`, `core/software_registry.py` | Books, websites, search engines and DFT packages |
-| `database/` | SQLite storage of projects, conversations, papers, books, saved results and workflow results |
+| `database/` | SQLite storage of projects, conversations, papers, books, saved results and workflow results, and the backup |
 | `data/`, `outputs/` | Your papers, calculations and results (ignored by Git) |
 | `tests/` | Automated tests |
 
@@ -234,3 +248,13 @@ monitor jobs on a cluster, with approval for each job.
 - Uploaded files are never executed.
 - Calculations are never started, stopped, overwritten or deleted without approval.
 - Large calculations run on Linux workstations or HPC servers, not on the laptop.
+
+## Licence and citation
+
+MIT, see [LICENSE](LICENSE). Citation: [CITATION.cff](CITATION.cff). Reports and changes:
+[CONTRIBUTING.md](CONTRIBUTING.md). The example files keep their own licences
+([sources](demo/examples/SOURCES.md)). Data from OQMD, Materials Project, JARVIS and the literature
+services belong to their providers: cite them.
+
+This is an independent project. It is not affiliated with or approved by VASP Software GmbH or the
+developers of the other programs named here. VASP and its POTCAR files need your own licence.

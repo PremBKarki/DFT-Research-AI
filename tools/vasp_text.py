@@ -27,6 +27,7 @@ class TextRun:
     spin: bool
     noncollinear: bool
     settings: dict
+    steps: float = 0  # NSW
 
 
 def _numbers(line: str, name: str) -> list[float]:
@@ -86,7 +87,7 @@ def read_run(folder: Path) -> TextRun:
         "k-points in file": kpoints,
     }
     return TextRun(structure, electrons, run.fermi, run.parameters.get("ISPIN") == 2,
-                   any(flags.values()), settings)
+                   any(flags.values()), settings, run.parameters.get("NSW") or 0)
 
 
 def read_eigenval(folder: Path, run: TextRun) -> tuple[np.ndarray, np.ndarray, dict]:
@@ -114,6 +115,12 @@ def read_eigenval(folder: Path, run: TextRun) -> tuple[np.ndarray, np.ndarray, d
     return kpoints[:, :3], kpoints[:, 3], energies
 
 
+def line_mode(folder: Path) -> bool:
+    path = folder / "KPOINTS"
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.is_file() else []
+    return len(lines) > 2 and lines[2].strip().lower().startswith("l")
+
+
 def is_path(folder: Path, weights: np.ndarray) -> bool:
     """Whether KPOINTS asked for a path. Without KPOINTS the points count as a grid."""
     path = folder / "KPOINTS"
@@ -121,8 +128,7 @@ def is_path(folder: Path, weights: np.ndarray) -> bool:
     if len(lines) < 3 or len(weights) < 4:
         return False
     listed = lines[1].split()[:1] not in ([], ["0"])  # 0 means a grid made by VASP
-    line_mode = lines[2].strip().lower().startswith("l")
-    return line_mode or (listed and np.allclose(weights, weights[0]))
+    return line_mode(folder) or (listed and np.allclose(weights, weights[0]))
 
 
 def read_doscar(folder: Path, run: TextRun) -> tuple[np.ndarray, float, dict, dict]:

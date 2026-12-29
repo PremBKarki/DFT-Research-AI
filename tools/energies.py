@@ -10,7 +10,8 @@ from tools.findings import Finding, good, problem, warning
 from tools.vasp_reader import read_outcar
 
 EV_TO_KJ_MOL = 96.48533212
-_VALUE = re.compile(r"^\s*(GGA|METAGGA|LHFCALC|AEXX|IVDW|LEXCH|LSORBIT|LVHAR)\s*=\s*(\S+)")
+_VALUE = re.compile(r"^\s*(GGA|METAGGA|LHFCALC|AEXX|IVDW|LEXCH|LSORBIT|LVHAR|HFSCREEN|LUSE_VDW|LASPH"
+                    r"|PREC|LDAUTYPE|NELECT)\s*=\s*(\S+)")
 _NO_META = ("F", "FALSE", "--", "NONE")  # VASP versions write "no meta-GGA" differently
 _NUMBERS = re.compile(r"[-+]?\d+\.\d+")
 _GGA = {"PE": "PBE", "PS": "PBEsol", "RP": "RPBE", "91": "PW91", "CA": "LDA"}
@@ -33,6 +34,11 @@ class Total:
     kpoints: int | None = None  # irreducible
     max_force: float | None = None  # eV/angstrom
     problems: list[str] = field(default_factory=list)
+    ionic_steps: int | None = None  # largest number allowed (NSW); 0 means fixed atoms
+    # Further settings; a value that is not in the files is left out
+    strict: dict[str, str] = field(default_factory=dict)  # must be the same
+    precision: dict[str, str] = field(default_factory=dict)  # matter for small differences
+    shells: dict[str, str] = field(default_factory=dict)  # element with U -> its l and J
 
     @property
     def atoms(self) -> int:
@@ -61,14 +67,18 @@ class Total:
         )
 
 
+def _base(settings: dict) -> str | None:
+    """Usual name of the functional. "GGA = PE" and a PBE potential without GGA are the same."""
+    gga, _, exchange = settings["functional"].removeprefix("GGA ").partition(", LEXCH ")
+    return _GGA.get(gga.upper()) or (
+        {"8": "PBE", "2": "LDA"}.get(exchange) if gga in ("--", "?") else None
+    )
+
+
 def method_name(run: Total) -> str:
     """Describe the method in the usual words, e.g. PBE + U (Sc: 3 eV) + D3, 520 eV."""
     settings = run.settings
-    gga, _, exchange = settings["functional"].removeprefix("GGA ").partition(", LEXCH ")
-    base = _GGA.get(gga.upper()) or (
-        {"8": "PBE", "2": "LDA"}.get(exchange) if gga in ("--", "?") else None
-    )
-    base = base or settings["functional"]
+    base = _base(settings) or settings["functional"]
     if settings["meta-GGA"] != "F":
         base = settings["meta-GGA"]
     if settings["hybrid"] != "no":
@@ -91,6 +101,7 @@ def read_total(folder: Path, name: str | None = None) -> Total:
         raise ValueError(f"{folder.name}: OUTCAR is needed.")
     run = read_outcar(path)
     names, titles, counts, hubbard = [], [], [], []
+    shells, exchange, valence = [], [], []  # l and J for U, and electrons of each element
     found: dict[str, str] = {}
     lattice, kpoints = None, None
     with path.open(encoding="utf-8", errors="replace") as lines:
@@ -103,6 +114,12 @@ def read_total(folder: Path, name: str | None = None) -> Total:
                 counts = [int(word) for word in line.split("=")[1].split()]
             elif "LDAUU =" in line:
                 hubbard = [float(word) for word in line.split("=")[1].split()]
+            elif "LDAUL =" in line:
+                shells = line.split("=")[1].split()
+            elif "LDAUJ =" in line:
+                exchange = [float(word) for word in line.split("=")[1].split()]
+            elif "ZVAL   =" in line and "POMASS" in line:
+                valence.append(float(_NUMBERS.findall(line.split("ZVAL")[1])[0]))
             elif "NKPTS =" in line and kpoints is None:
                 kpoints = int(line.split("NKPTS =")[1].split()[0])
             elif "direct lattice vectors" in line:
@@ -111,11 +128,15 @@ def read_total(folder: Path, name: str | None = None) -> Total:
             elif match := _VALUE.match(line):
                 # The first LEXCH lines belong to the potentials; the last is the one used.
                 found[match[1]] = match[2]
-    # Some versions do not repeat IVDW in OUTCAR.
-    if "IVDW" not in found and (incar := folder / "INCAR").is_file():
+    # Some versions do not repeat all of these in OUTCAR.
+    if (incar := folder / "INCAR").is_file():
         text = incar.read_text(encoding="utf-8", errors="replace")
-        if match := re.search(r"^[^#!\n]*\bIVDW\s*=\s*(\d+)", text, re.M | re.I):
-            found["IVDW"] = match[1]
+        for tag in ("IVDW", "HFSCREEN", "LUSE_VDW"):
+            if tag not in found and (
+                match := re.search(rf"^[^#!\n]*\b{tag}\s*=\s*([\w.+-]+)", text, re.M | re.I)
+            ):
+                found[tag] = match[1]
+        found.setdefault("LUSE_VDW", "F")
     if run.energy is None:
         raise ValueError(f"{folder.name}: OUTCAR has no total energy.")
     if not names or len(names) != len(counts):
@@ -132,6 +153,21 @@ def read_total(folder: Path, name: str | None = None) -> Total:
         problems.append("relaxation did not converge")
     meta = found.get("METAGGA", "F")
     hybrid = found.get("LHFCALC", "F").strip(".").upper().startswith("T")
+    strict = {}
+    if hybrid and "HFSCREEN" in found:
+        strict["HFSCREEN"] = f"{_number(found['HFSCREEN']):g}"
+    if "LUSE_VDW" in found:
+        strict["LUSE_VDW"] = _flag(found["LUSE_VDW"])
+    if "NELECT" in found and len(valence) == len(counts):
+        neutral = sum(z * n for z, n in zip(valence, counts, strict=True))
+        strict["charge of the cell"] = f"{neutral - _number(found['NELECT']) + 0.0:.2f}"
+    precision = {tag: f"{value:g}" for tag in ("ISMEAR", "SIGMA")
+                 if (value := run.parameters.get(tag)) is not None}
+    if "LASPH" in found:
+        precision["LASPH"] = _flag(found["LASPH"])
+    if "PREC" in found:
+        precision["PREC"] = found["PREC"][:6].lower()
+    kind = found.get("LDAUTYPE", "2")
     return Total(
         name or folder.name,
         composition,
@@ -152,7 +188,23 @@ def read_total(folder: Path, name: str | None = None) -> Total:
         kpoints,
         run.max_force,
         problems,
+        None if (steps := run.parameters.get("NSW")) is None else int(steps),
+        strict,
+        precision,
+        {n: f"l = {l}, J = {j:g} eV, LDAUTYPE = {kind}"
+         for n, u, l, j in zip(names, hubbard, shells, exchange, strict=False) if u},
     )
+
+
+def _flag(value: str) -> str:
+    return "yes" if value.strip(".").upper().startswith("T") else "no"
+
+
+def _number(value: str) -> float:
+    try:
+        return float(value)
+    except ValueError:
+        return math.nan
 
 
 def _grid(folder: Path) -> tuple[int, int, int] | None:
@@ -202,11 +254,16 @@ def compare_settings(runs: list[Total], skip: tuple[str, ...] = ()) -> list[Find
     found: list[Finding] = []
     known = [run for run in runs if run.settings]
     for tag in known[0].settings if known else ():
-        values = {str(run.settings.get(tag)): run.name for run in reversed(known)}
+        values = {
+            str((tag == "functional" and _base(run.settings)) or run.settings.get(tag)): run.name
+            for run in reversed(known)
+        }
         if tag not in skip and len(values) > 1:
             listed = "; ".join(f"{name}: {value}" for value, name in values.items())
             found.append(problem(f"{tag} differs ({listed}). These energies must not be combined."))
-    for label, attribute in (("POTCAR", "potentials"), ("U", "hubbard")):
+    for tag, listed in _differences(known, "strict"):
+        found.append(problem(f"{tag} differs ({listed}). These energies must not be combined."))
+    for label, attribute in (("POTCAR", "potentials"), ("U", "hubbard"), ("The U term", "shells")):
         seen: dict[str, tuple] = {}
         for run in known:
             for element in run.composition:
@@ -226,6 +283,21 @@ def compare_settings(runs: list[Total], skip: tuple[str, ...] = ()) -> list[Find
                              "POTCAR files and U values for all of them."))
     elif not found:
         found.append(good("ENCUT, functional, POTCAR files and U values are the same in all runs."))
+    for tag, listed in _differences(known, "precision"):
+        if tag not in skip:
+            found.append(warning(f"{tag} differs ({listed}). Small energy differences are then not "
+                                 "reliable. An isolated atom may need its own smearing."))
+    return found
+
+
+def _differences(runs: list[Total], attribute: str) -> list[tuple[str, str]]:
+    """Return tag and a list of its values for tags that differ. Unknown values are not compared."""
+    found = []
+    for tag in dict.fromkeys(tag for run in runs for tag in getattr(run, attribute)):
+        values = {getattr(run, attribute)[tag]: run.name for run in reversed(runs)
+                  if tag in getattr(run, attribute)}
+        if len(values) > 1:
+            found.append((tag, "; ".join(f"{name}: {value}" for value, name in values.items())))
     return found
 
 
@@ -234,6 +306,8 @@ def facts(run: Total) -> dict:
     return {
         "name": run.name, "atoms_in_cell": run.composition, "energy_eV_per_cell": run.energy,
         "source": "OUTCAR" if run.settings else "typed by user", "settings": run.settings,
-        "potentials": run.potentials, "U_eV": run.hubbard, "k_point_grid": run.grid,
+        "potentials": run.potentials, "U_eV": run.hubbard,
+        "U_term": run.shells, "further_settings": {**run.strict, **run.precision},
+        "k_point_grid": run.grid,
         "problems": run.problems,
     }

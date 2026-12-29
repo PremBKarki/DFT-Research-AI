@@ -29,15 +29,20 @@ def _load(folder: str, name: str, version: tuple) -> Total:
     return read_total(Path(folder), name)
 
 
+def read(name: str, folder: Path) -> Total:
+    """Read one calculation, from memory if its files did not change. Raises ValueError."""
+    version = tuple(
+        (path.name, path.stat().st_mtime_ns, path.stat().st_size)
+        for path in sorted(folder.iterdir())
+        if path.name in ("OUTCAR", "KPOINTS", "INCAR", "vasprun.xml")
+    )
+    return _load(str(folder), name, version)
+
+
 def load(name: str, folder: Path) -> Total | None:
     """Read one calculation, or show why that is not possible."""
     try:
-        version = tuple(
-            (path.name, path.stat().st_mtime_ns, path.stat().st_size)
-            for path in sorted(folder.iterdir())
-            if path.name in ("OUTCAR", "KPOINTS", "INCAR", "vasprun.xml")
-        )
-        return _load(str(folder), name, version)
+        return read(name, folder)
     except ValueError as error:
         st.error(str(error))
         return None

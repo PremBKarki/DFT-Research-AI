@@ -15,11 +15,13 @@ from ui.pages import (
     dynamical,
     electronic,
     formation,
+    lattice,
     literature,
     magnetic,
     materials,
     mechanical,
     optical,
+    overview,
     papers,
     projects,
     quantum_espresso,
@@ -49,7 +51,10 @@ class Page(NamedTuple):
 
 
 SECTIONS: dict[str, list[Page]] = {
-    "Overview": [Page("Dashboard", "dashboard", dashboard.render)],
+    "Overview": [
+        Page("Dashboard", "dashboard", dashboard.render),
+        Page("Calculation Overview", "checklist", overview.render),
+    ],
     "Research": [
         Page("AI Research Assistant", "chat", assistant.render),
         Page("Literature Search", "search", literature.render),
@@ -64,6 +69,7 @@ SECTIONS: dict[str, list[Page]] = {
     ],
     "Structure": [
         Page("Structure Analysis", "category", structure.render),
+        Page("Lattice Scan", "straighten", lattice.render),
         Page("VESTA Visualization", "view_in_ar", vesta.render),
     ],
     "Properties": [

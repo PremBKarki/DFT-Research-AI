@@ -1,11 +1,12 @@
 """Magnetic moments from OUTCAR, and comparison of magnetic configurations."""
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import reduce
 from math import gcd, hypot
 from pathlib import Path
 
+from tools.energies import Total, compare_settings
 from tools.findings import Finding, good, problem, warning
 from tools.vasp_reader import _number, read_outcar
 
@@ -160,8 +161,10 @@ def _assess(moments: Moments, run) -> list[Finding]:
     return found
 
 
-def compare(runs: dict[str, Moments]) -> tuple[list[dict], list[Finding]]:
-    """Rank configurations by energy per formula unit."""
+def compare(
+    runs: dict[str, Moments], totals: list[Total]
+) -> tuple[list[dict], list[Finding]]:
+    """Rank configurations by energy per formula unit. `totals` are the same runs, with settings."""
     if len(runs) < 2:
         raise ValueError("Select at least two calculations.")
     if len({run.formula for run in runs.values()}) > 1:
@@ -182,11 +185,19 @@ def compare(runs: dict[str, Moments]) -> tuple[list[dict], list[Finding]]:
         }
         for name in sorted(energies, key=energies.get)
     ]
-    found = []
-    for tag in ("ENCUT", "ISMEAR", "SIGMA"):
+    # Unfinished runs are reported below, together with other reasons.
+    found = compare_settings([replace(total, problems=[]) for total in totals],
+                             skip=("ISMEAR", "SIGMA"))  # stricter below
+    found += _compare_grids(totals)
+    for tag in ("ISMEAR", "SIGMA"):
         if len({run.settings.get(tag) for run in runs.values()}) > 1:
             found.append(problem(f"{tag} differs between the calculations, so their energies cannot "
                                  "be compared."))
+    if any(any(total.hubbard.values()) for total in totals):
+        found.append(warning("With DFT + U, a run can stop in a state that is not the lowest one for the "
+                             "same magnetic order. The error can be larger than the difference between "
+                             "the orders. Start each order several times, for example with a slowly "
+                             "rising U or other starting moments, and keep the lowest energy."))
     bad = [n for n, r in runs.items() if any(f.level == "problem" for f in r.findings)]
     if bad:
         found.append(problem(f"Not finished or not converged: {', '.join(bad)}."))
@@ -201,6 +212,21 @@ def compare(runs: dict[str, Moments]) -> tuple[list[dict], list[Finding]]:
                              "needs very tight convergence, and k-point grids of equal density."))
     found.append(good(f"Lowest energy of the selected calculations: {rows[0]['calculation']} "
                       f"({rows[0]['pattern']})."))
-    found.append(warning("Check that the functional, U values, POTCAR files and k-point density "
-                         "are the same. This page does not compare them."))
     return rows, found
+
+
+def _compare_grids(totals: list[Total]) -> list[Finding]:
+    if any(total.grid is None for total in totals):
+        return [warning("The k-point grid is not known for every run, so it was not compared. Add "
+                        "KPOINTS to each folder.")]
+    if len({total.atoms for total in totals}) > 1:
+        return [warning("The cells have different sizes. Check that the k-point grids have the same "
+                        "density.")]
+    if len(grids := {total.grid: total.name for total in reversed(totals)}) > 1:
+        listed = "; ".join(f"{name}: {' × '.join(map(str, grid))}" for grid, name in grids.items())
+        if len({tuple(sorted(grid)) for grid in grids}) == 1:
+            return [warning(f"The k-point grids have the same numbers in another order ({listed}). That "
+                            "is right only if the cells are turned in the same way.")]
+        return [problem(f"The k-point grid differs ({listed}). Small energy differences are then "
+                        "not reliable.")]
+    return []

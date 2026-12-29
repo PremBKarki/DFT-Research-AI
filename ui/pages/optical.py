@@ -52,8 +52,8 @@ def render() -> None:
                for i in range(3)]
     if kind == "Absorbance of the layer":
         label = "Absorbance (%)"
-        curves = [(d, 100 * optical.absorbance(optics.energies, optics.imaginary[:, i],
-                                               optics.height), i, "solid")
+        curves = [(d, 100 * optical.absorbance(optics.energies, optics.real[:, i],
+                                               optics.imaginary[:, i], optics.height), i, "solid")
                   for i, d in enumerate(optical.DIRECTIONS[:2])]
     elif kind == "Dielectric function":
         label = "Dielectric function"
@@ -83,8 +83,9 @@ def render() -> None:
         "$R = \\frac{(n-1)^2+k^2}{(n+1)^2+k^2}$, "
         "$\\alpha = 2Ek/\\hbar c$, "
         "$L = \\varepsilon_2/|\\varepsilon|^2$.\n\n"
-        "For a layer in a cell of height $L_z$: absorbance $A = E L_z \\varepsilon_2/\\hbar c$ "
-        "(valid while small) and polarizability $\\chi = (\\varepsilon_1(0)-1)L_z/4\\pi$. "
+        "For a layer in a cell of height $L_z$: absorbance "
+        "$A = 4\\,\\mathrm{Re}\\,s/|2+s|^2$ of a free-standing sheet at normal incidence, with "
+        "$s = (E L_z/\\hbar c)[\\varepsilon_2 - i(\\varepsilon_1 - 1)]$, and polarizability $\\chi = (\\varepsilon_1(0)-1)L_z/4\\pi$. "
         "Neither depends on the amount of vacuum."
     )
     facts = {

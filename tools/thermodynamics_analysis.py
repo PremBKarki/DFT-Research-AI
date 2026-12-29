@@ -15,6 +15,7 @@ from tools.phonon_analysis import NOISE, read_dos
 GAS = 8.314462618  # J/(K mol)
 H_OVER_K = 47.99243073  # K per THz
 KJ_PER_EV = 96.48533212
+ACOUSTIC = 3  # modes with zero frequency at Γ, which phonopy always leaves out
 
 
 @dataclass
@@ -27,6 +28,7 @@ class Thermal:
     zero_point: float  # kJ/mol
     atoms: float  # in the cell; from the DOS it is an integral
     imaginary_share: float | None  # part of the DOS; None if not known
+    left_out: int = 0  # modes that phonopy left out and that can be the acoustic ones at Γ
 
 
 def read_folder(folder: Path) -> Thermal:
@@ -73,8 +75,13 @@ def read_yaml(path: Path) -> Thermal:
     zero = head.get("zero_point_energy", f[0] if t[0] == 0 else np.nan)
     total = head.get("num_modes")
     used = head.get("num_integrated_modes")
-    share = 1 - used / total if total and used is not None else None
-    return Thermal(path.name, t, f, s, c, float(zero), head["natom"], share)
+    share, acoustic = None, 0
+    if total and used is not None:
+        missing = round(total - used)
+        # Only a mesh that contains Γ has them; three modes are too few to change the results.
+        acoustic = min(missing, ACOUSTIC)
+        share = (missing - acoustic) / total
+    return Thermal(path.name, t, f, s, c, float(zero), head["natom"], share, acoustic)
 
 
 def from_dos(frequency: np.ndarray, density: np.ndarray, highest: float = 1000.0) -> Thermal:
@@ -119,6 +126,10 @@ def assess(data: Thermal) -> list[Finding]:
     elif share is None:
         found.append(warning("This file does not say whether there are imaginary frequencies. Check "
                              "the phonon bands on the Dynamical Properties page first."))
+    elif data.left_out:
+        found.append(good(f"phonopy left out {data.left_out} of the phonon states. Up to three are normal: "
+                          "the acoustic modes at Γ have zero frequency. Imaginary frequencies would "
+                          "show in the phonon bands."))
     if data.source == "total_dos.dat" and abs(data.atoms - round(data.atoms)) > 0.03 * data.atoms:
         found.append(warning(f"The phonon DOS adds up to {data.atoms:.2f} atoms, not a whole number. Use "
                              "a wider frequency range or a finer step."))

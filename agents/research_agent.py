@@ -5,6 +5,7 @@ from collections.abc import Iterator
 
 from agents.base import RULES, write
 from core.llm import Completion, Provider
+from tools.dft_facts import for_question
 
 SYSTEM_PROMPT = """\
 You are the research assistant in DFT Research AI, an app used by physics researchers \
@@ -36,7 +37,7 @@ in code blocks."""
 
 def respond(provider: Provider, messages: list[dict]) -> Iterator[str | Completion]:
     """Answer the last message of a conversation."""
-    return provider.stream(SYSTEM_PROMPT, messages)
+    return provider.stream(SYSTEM_PROMPT + for_question(messages[-1]["content"]), messages)
 
 
 COORDINATOR = """\

@@ -1,6 +1,15 @@
 import pytest
 
+from core import config
 from tests import fake_claude
+from tools import web
+
+
+@pytest.fixture(autouse=True, scope="session")
+def log_folder(tmp_path_factory):
+    """Errors that tests cause on purpose do not belong in your real logs/app.log."""
+    config.LOG_FOLDER = tmp_path_factory.mktemp("logs")
+    return config.LOG_FOLDER
 
 
 @pytest.fixture(autouse=True)
@@ -11,6 +20,13 @@ def database(tmp_path, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     monkeypatch.setenv("LLM_PROVIDER", "claude")
     return path
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    """Tests use no internet, so they need no pauses, and no answers of earlier tests."""
+    web._cache.clear()
+    monkeypatch.setattr(web, "GAPS", dict.fromkeys(web.GAPS, 0.0))
 
 
 @pytest.fixture

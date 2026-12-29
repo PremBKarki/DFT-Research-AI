@@ -86,6 +86,32 @@ def test_different_settings_are_reported(tmp_path):
     assert "cannot be checked" in text(compare_settings([first, *typed]), "warning")
 
 
+def test_further_settings_are_compared(tmp_path):
+    first = outcar(tmp_path / "a", {"Sc": 1}, -5, u="3.0")
+
+    def changed(name, extra):
+        outcar(tmp_path / name, {"Sc": 1}, -5, u="3.0")
+        path = tmp_path / name / "OUTCAR"
+        path.write_text(path.read_text().replace("   LEXCH", extra + "   LEXCH"))
+        return read_total(tmp_path / name)
+
+    j0, j1 = (changed(f"j{j}", f"   LDAUL =     2\n   LDAUJ =   {j}.0\n") for j in (0, 1))
+    assert "The U term of Sc differs" in text(compare_settings([j0, j1]), "problem")
+    neutral, charged = (changed(f"n{n}", f"   POMASS =   44.9; ZVAL   =    3.000\n   NELECT =  {n}.0000\n")
+                        for n in (3, 2))
+    assert (neutral.strict["charge of the cell"], charged.strict["charge of the cell"]) == ("0.00", "1.00")
+    assert "charge of the cell differs" in text(compare_settings([neutral, charged]), "problem")
+    with_aspherical, without = changed("t", "   LASPH = T\n"), changed("f", "   LASPH = F\n")
+    found = compare_settings([with_aspherical, without])
+    assert "LASPH differs" in text(found, "warning") and not text(found, "problem")
+    # What is not in a file is unknown, not different.
+    assert not text(compare_settings([first, with_aspherical]), "warning")
+    # GGA = PE with a PBE potential is the same as no GGA.
+    path = tmp_path / "f" / "OUTCAR"
+    path.write_text(path.read_text().replace("GGA     =    --", "GGA     =    PE"))
+    assert not text(compare_settings([first, read_total(tmp_path / "f")]), "problem")
+
+
 def test_typed_energies():
     first, second = typed_totals("Sc4N3 -65.5\n\nSc8C6 -120")
     assert (first.composition, first.energy, second.units) == ({"Sc": 4, "N": 3}, -65.5, 2)
@@ -151,6 +177,10 @@ def test_work_function_of_equal_and_different_surfaces():
     assert (different.above, different.below, different.variation) == (5, 6, 0)
     assert "different vacuum levels" in text(work_function.assess(different), "warning")
     assert "no clear vacuum level" in text(work_function.assess(_potential(SLAB, slope=2)), "problem")
+    # 0.135 eV over the vacuum (0.9 of the cell) changes each region by less than the limit, but is not flat.
+    tilted = _potential(SLAB, slope=0.15)
+    assert tilted.variation < work_function.FLAT and tilted.drop == pytest.approx(0.135)
+    assert "falls steadily" in text(work_function.assess(tilted), "problem")
     with pytest.raises(ValueError, match="No vacuum"):
         _potential(Structure(Lattice.cubic(4), ["Sc"], [[0, 0, 0]]))
 
@@ -285,13 +315,18 @@ def test_imaginary_modes_and_yaml(tmp_path):
     path = tmp_path / "thermal_properties.yaml"
     path.write_text(
         "unit:\n  temperature:   K\n  free_energy:   kJ/mol\n  entropy:       J/K/mol\n"
-        "natom:     2\nnum_modes: 60\nnum_integrated_modes: 57\nzero_point_energy: 4.5\n\n"
+        "natom:     2\nnum_modes: 60\nnum_integrated_modes: 54\nzero_point_energy: 4.5\n\n"
         "thermal_properties:\n- temperature: 0.0\n  free_energy: 4.5\n  entropy: 0.0\n"
         "  heat_capacity: 0.0\n- temperature: 300.0\n  free_energy: 1.0\n  entropy: 40.0\n"
         "  heat_capacity: 45.0\n")
     data = thermo.read_folder(tmp_path)
     assert (data.atoms, data.zero_point, data.imaginary_share) == (2, 4.5, pytest.approx(0.05))
     assert thermo.at(data, 150)["entropy"] == pytest.approx(20)
+    # The three acoustic modes at Γ are always missing. They do not make a crystal unstable.
+    path.write_text(path.read_text().replace("modes: 54", "modes: 57"))
+    data = thermo.read_folder(tmp_path)
+    assert data.imaginary_share == 0 and not text(thermo.assess(data), "problem")
+    assert "acoustic modes" in text(thermo.assess(data), "good")
 
 
 def test_work_function_input():

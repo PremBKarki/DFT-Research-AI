@@ -2,6 +2,7 @@
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -25,7 +26,7 @@ def test_database_rejects_bad_input(database):
 
 def test_page_titles_and_agents_are_consistent():
     titles = {page.title for page in PAGES}
-    assert len(titles) == len(PAGES) == 28
+    assert len(titles) == len(PAGES) == 30
     assert len({agent.module for agent in AGENTS}) == len(AGENTS) == 27
     for agent in AGENTS:
         assert set(agent.pages) <= titles
@@ -46,7 +47,9 @@ def test_reference_lists_are_well_formed():
     assert all(url.startswith(("https://", "http://")) for url in urls)
 
 
-def test_logging_is_set_up_once_for_many_tabs():
+def test_logging_is_set_up_once_for_many_tabs(log_folder):
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(setup_logging, ["INFO"] * 32))
-    assert len(logging.getLogger("dft").handlers) == 1
+    handlers = logging.getLogger("dft").handlers
+    assert len(handlers) == 1
+    assert Path(handlers[0].baseFilename).parent == log_folder

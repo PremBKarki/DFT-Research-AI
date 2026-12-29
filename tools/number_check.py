@@ -2,7 +2,8 @@
 
 import re
 
-_SCALES = (1, 1e3, 1e-3, 1e2, 1e-2)  # eV and meV, fractions and percent
+_PREFIXED = re.compile(r"[\s~\\,]*(?:\\(?:mathrm|text)\{)?\s*[mkMGTμµ]?(?:eV|W|J|V|Pa|Hz|S|T)(?![a-z])")
+_PERCENT = re.compile(r"\s*(?:\\?%|percent)")
 _SMALL = 12  # whole numbers up to here are mostly counts, steps and k-point divisions
 
 
@@ -26,6 +27,26 @@ def unknown_numbers(answer: str, known: str) -> list[str]:
         if not digits and value <= _SMALL:
             continue
         margin = 0.5 * 10**-digits + 1e-9 * value
-        if not any(abs(fact * scale - value) <= margin for fact in facts for scale in _SCALES):
+        scales = [1.0]
+        if _PREFIXED.match(text, match.end()):  # eV and meV, GPa and TPa
+            scales += [1e3, 1e-3]
+        if _PERCENT.match(text, match.end()):
+            scales.append(1e2)
+        elif value <= 1:
+            scales.append(1e-2)  # a percentage given as a fraction
+        if not any(abs(fact * scale - value) <= margin for fact in facts for scale in scales):
             found.append(shown)
+    return list(dict.fromkeys(found))
+
+
+def input_problems(answer: str) -> list[str]:
+    """Check INCAR files that the AI wrote with the same rules as the user's own files."""
+    from tools.vasp_inputs import check_inputs
+
+    found = []
+    for block in re.findall(r"```[^\n]*\n(.*?)(?:```|\Z)", answer, flags=re.S):
+        tags = re.findall(r"^[ \t]*([A-Z][A-Z_]{3,})[ \t]*=", block, re.M)
+        # Quantum ESPRESSO files have & sections and lower-case names.
+        if len({"ENCUT", "ISMEAR", "EDIFF", "IBRION", "ISIF", "NSW", "ISPIN", "PREC"} & set(tags)) >= 2:
+            found += [f.text for f in check_inputs(block, None, None, []) if f.level != "good"]
     return list(dict.fromkeys(found))

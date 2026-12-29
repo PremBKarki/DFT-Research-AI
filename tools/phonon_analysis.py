@@ -32,6 +32,7 @@ class Phonons:
     imaginary_points: int
     near_gamma: bool  # all imaginary frequencies are close to Γ
     gamma_acoustic: float | None  # largest size of the three acoustic branches at Γ
+    gamma_optical: float | None = None  # lowest other branch at Γ
 
 
 def read_bands(path: Path) -> Phonons:
@@ -106,6 +107,8 @@ def read_bands(path: Path) -> Phonons:
         int(imaginary.sum()),
         bool(imaginary.any() and size[imaginary].max() < 0.2 * size.max()),
         float(np.sort(np.abs(f[at_gamma]), axis=1)[:, 2].max()) if at_gamma.size else None,
+        min((float(row[np.argsort(np.abs(row))[3:]].min()) for row in f[at_gamma]), default=None)
+        if f.shape[1] > 3 else None,
     )
 
 
@@ -141,6 +144,12 @@ def assess(report: dict) -> list[Finding]:
                               "supports dynamical stability at 0 K."))
             found.append(warning("Only the q-points on this path were checked. Confirm with the "
                                  "phonon DOS on a full grid."))
+        elif bands.gamma_optical is not None and bands.gamma_optical < -NOISE:
+            # The three branches closest to zero are the acoustic ones; this is another one.
+            found.append(problem(f"An optical branch is imaginary at Γ itself ({bands.gamma_optical:.2f} "
+                                 "THz). This is not the usual numerical error of acoustic branches: "
+                                 "the atoms want to move inside the same cell. Displace them along "
+                                 "this mode and relax again."))
         elif bands.near_gamma and bands.lowest > -1:
             found.append(warning(f"Small imaginary frequencies close to Γ (lowest "
                                  f"{bands.lowest:.2f} THz). In layers this is often numerical: try a "

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from pymatgen.core import Lattice, Structure
 
+from tools.energies import read_total
 from tools import band_analysis as bands
 from tools import dos_analysis, magnetic_analysis, vasp_inputs
 from tools import elastic_analysis as elastic
@@ -96,6 +97,10 @@ def test_hybrid_path_uses_only_points_without_weight(monkeypatch, tmp_path):
     _use(monkeypatch, bands, _vasprun(actual_kpoints_weights=[0.5, 0.5, 0, 0]), tmp_path)
     report = bands.read_bands(tmp_path)
     assert report.is_path and len(report.kpoints) == 2
+    # The highest filled state (0.3 eV) lies on the regular grid, not on the path (0.1 eV).
+    _use(monkeypatch, bands, _vasprun(actual_kpoints_weights=[0, 0, 0.5, 0.5]), tmp_path)
+    report = bands.read_bands(tmp_path)
+    assert len(report.kpoints) == 2 and report.gap.gap == pytest.approx(1.7)
 
 
 def test_dos_at_fermi_energy(monkeypatch, tmp_path):
@@ -110,6 +115,18 @@ def test_dos_at_fermi_energy(monkeypatch, tmp_path):
     assert dos.polarization == pytest.approx(0.5)
     assert dos.energies[0] == pytest.approx(-5)
     assert "LORBIT" in levels(dos_analysis.assess(dos), "warning")
+
+
+def test_dos_of_a_relaxation_is_refused(monkeypatch, tmp_path):
+    grid = np.linspace(-1, 9, 1001)
+    data = _vasprun(efermi=4.0, pdos=[], tdos=SimpleNamespace(energies=grid, densities={1: grid * 0 + 0.4}))
+    _use(monkeypatch, dos_analysis, data, tmp_path)
+    dos_analysis.read_dos(tmp_path)  # two electrons in 5 eV
+    data.parameters["NSW"] = 100
+    dos_analysis.read_dos(tmp_path)  # the sum is right, so this version did not divide
+    data.tdos.densities = {1: grid * 0 + 0.004}
+    with pytest.raises(ValueError, match="divides the density of states"):
+        dos_analysis.read_dos(tmp_path)
 
 
 # Magnetism -----------------------------------------------------------------------------
@@ -162,17 +179,35 @@ def test_moments_and_patterns(tmp_path):
     assert outcar(tmp_path / "nm", "0.000", "0.000", "0.0").order == "Non-magnetic"
 
 
+def totals(root, *names):
+    return [read_total(root / name) for name in names]
+
+
+def test_comparison_checks_u_and_kpoints(tmp_path):
+    runs = {"fm": outcar(tmp_path / "fm"), "afm": outcar(tmp_path / "afm", second="-0.900")}
+    both = totals(tmp_path, "fm", "afm")
+    assert "k-point grid is not known" in levels(magnetic_analysis.compare(runs, both)[1], "warning")
+    both[0].grid, both[1].grid = (12, 12, 1), (9, 9, 1)
+    both[0].hubbard, both[1].hubbard = {"Sc": 3.0}, {"Sc": 5.0}
+    found = levels(magnetic_analysis.compare(runs, both)[1], "problem")
+    assert "U of Sc differs" in found and "12 × 12 × 1" in found
+    both[1].grid, both[1].hubbard = both[0].grid, both[0].hubbard
+    assert not levels(magnetic_analysis.compare(runs, both)[1], "problem")
+
+
 def test_compare_configurations(tmp_path):
     fm = outcar(tmp_path / "fm")
     afm = outcar(tmp_path / "afm", second="-0.900", total="0.0", energy="-40.1")
-    rows, findings = magnetic_analysis.compare({"FM": fm, "AFM": afm})
+    rows, findings = magnetic_analysis.compare(
+        {"FM": fm, "AFM": afm}, totals(tmp_path, "fm", "afm"))
     assert [row["calculation"] for row in rows] == ["AFM", "FM"]
     assert rows[1]["relative_mev_per_fu"] == pytest.approx(50)
     assert not levels(findings, "problem")
     other = outcar(tmp_path / "other", encut="400.0")
-    assert "ENCUT" in levels(magnetic_analysis.compare({"a": fm, "b": other})[1], "problem")
+    assert "ENCUT" in levels(magnetic_analysis.compare(
+        {"a": fm, "b": other}, totals(tmp_path, "fm", "other"))[1], "problem")
     with pytest.raises(ValueError):
-        magnetic_analysis.compare({"FM": fm})
+        magnetic_analysis.compare({"FM": fm}, totals(tmp_path, "fm"))
 
 
 def test_run_without_spin_is_the_nonmagnetic_reference(tmp_path):
@@ -186,7 +221,8 @@ def test_run_without_spin_is_the_nonmagnetic_reference(tmp_path):
     with pytest.raises(ValueError, match="no atomic moments"):
         magnetic_analysis.read_moments(tmp_path / "nm")
     nm = magnetic_analysis.read_moments(tmp_path / "nm", allow_no_spin=True)
-    rows, findings = magnetic_analysis.compare({"NM": nm, "FM": fm})
+    rows, findings = magnetic_analysis.compare(
+        {"NM": nm, "FM": fm}, totals(tmp_path, "nm", "fm"))
     assert [(r["calculation"], r["moment_per_fu"]) for r in rows] == [("FM", 1.0), ("NM", 0.0)]
     assert rows[1]["relative_mev_per_fu"] == pytest.approx(100)
     assert rows[1]["pattern"].startswith("Non-magnetic") and "NM" in levels(findings, "good")
@@ -303,6 +339,16 @@ def band_yaml(path, frequencies):
     return phonon.read_bands(path)
 
 
+def test_soft_optical_mode_at_gamma_is_a_problem(tmp_path):
+    path = tmp_path / "band.yaml"
+    soft = band_yaml(path, [[-0.9, -0.01, 0, 0.01], [1, 2, 3, 4], [2, 3, 4, 5]])
+    assert "optical branch" in levels(phonon.assess({"bands": soft, "dos": None}), "problem")
+    # Acoustic branches that miss zero by a little stay a warning.
+    noisy = band_yaml(path, [[-0.12, -0.1, 0.1, 4], [1, 2, 3, 4], [2, 3, 4, 5]])
+    found = phonon.assess({"bands": noisy, "dos": None})
+    assert not levels(found, "problem") and "often numerical" in levels(found, "warning")
+
+
 def test_phonon_stability(tmp_path):
     path = tmp_path / "band.yaml"
     stable = band_yaml(path, [[-0.01, 0, 0], [1, 2, 3], [2, 3, 4]])
@@ -336,8 +382,39 @@ def test_graphene_absorbance_is_pi_alpha():
     # Exact result for Dirac electrons: sigma = e^2 / 4 hbar, absorbance = pi / 137
     height, energy = 20.0, np.array([1.0, 2.0])
     imaginary = np.pi / 137.036 * optical.HBAR_C / (energy * height * 1e-8)
-    assert optical.absorbance(energy, imaginary, height) == pytest.approx([0.022925] * 2, rel=1e-3)
-    assert optical.absorbance(energy, imaginary / 2, 40.0) == pytest.approx([0.022925] * 2, rel=1e-3)
+    # The sheet formula with s = pi / 137 gives s / (1 + s / 2)^2.
+    exact = [0.022925 / (1 + 0.022925 / 2) ** 2] * 2
+    one = np.ones(2)
+    assert optical.absorbance(energy, one, imaginary, height) == pytest.approx(exact, rel=1e-3)
+    assert optical.absorbance(energy, one, imaginary / 2, 40.0) == pytest.approx(exact, rel=1e-3)
+
+
+def test_absorbance_of_a_strong_absorber_stays_below_half():
+    energy, one = np.array([3.0]), np.ones(1)
+    unit = optical.HBAR_C / (3.0 * 20.0 * 1e-8)  # eps2 that gives s = 1
+    assert optical.absorbance(energy, one, 0.2 * unit * one, 20.0) == pytest.approx([0.2 / 1.21])
+    assert optical.absorbance(energy, one, 2 * unit * one, 20.0) == pytest.approx([0.5])
+    assert optical.absorbance(energy, one, 9 * unit * one, 20.0) < 0.5
+    # A real part away from 1 reflects light and lowers the absorbance.
+    assert optical.absorbance(energy, one + unit, unit * one, 20.0) == pytest.approx([0.4])
+
+
+def test_dos_beside_a_gap_is_not_called_a_metal():
+    grid = np.linspace(-5, 5, 2001)
+
+    def report(density, **options):
+        level = float(np.interp(0, grid, density))
+        return dos_analysis.assess(dos_analysis.Dos(
+            grid, 1.0, {"all": density}, {}, {"all": level}, {"SIGMA (eV)": 0.05}, **options))
+
+    # Valence band up to 0 and conduction band from 1.5 eV, both smeared
+    semiconductor = 1 / (1 + np.exp(grid / 0.05)) + 1 / (1 + np.exp((1.5 - grid) / 0.05))
+    assert "semiconductor" in levels(report(semiconductor), "warning")
+    assert "as in a metal" not in levels(report(semiconductor), "good")
+    assert "as in a metal" in levels(report(np.ones_like(grid)), "good")
+    # The energy range usually starts below all bands; this empty part is no gap.
+    assert "as in a metal" in levels(report(np.where(grid > -0.2, 1.0, 0.0)), "good")
+    assert "lie on lines" in levels(report(np.ones_like(grid), on_path=True), "warning")
 
 
 # Transport -----------------------------------------------------------------------------

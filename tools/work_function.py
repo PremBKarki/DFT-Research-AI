@@ -23,6 +23,7 @@ class Potential:
     below: float  # vacuum level below the slab, eV
     variation: float  # largest change of the potential in the regions used, eV
     fermi: float | None
+    drop: float  # steady change of the potential over the whole vacuum, eV
     exchange_included: bool | None  # True if LOCPOT holds the total potential (LVTOT)
 
 
@@ -76,9 +77,13 @@ def analyze(structure, average: np.ndarray, fermi=None, exchange=None) -> Potent
     # Position in the vacuum: 0 at the highest atom, 1 at the lowest atom of the next copy.
     place = ((np.arange(len(average)) / len(average) - top) % 1.0) / gap
     # A dipole correction makes a step in the middle, so each side is read separately.
-    sides = [average[(place > low) & (place < high)] for low, high in ((0.35, 0.47), (0.53, 0.65))]
+    regions = [(place > low) & (place < high) for low, high in ((0.35, 0.47), (0.53, 0.65))]
+    sides = [average[region] for region in regions]
     if min(map(len, sides)) < 2:
         raise ValueError("The grid of LOCPOT is too coarse.")
+    # A field in the vacuum gives both sides the same slope; the tails of the atoms do not.
+    slopes = [np.polyfit(place[region], side, 1)[0] for region, side in zip(regions, sides, strict=True)]
+    drop = min(slopes, key=abs) if slopes[0] * slopes[1] > 0 else 0.0
     return Potential(
         structure.composition.reduced_formula,
         np.arange(len(average)) / len(average) * structure.lattice.c,
@@ -88,6 +93,7 @@ def analyze(structure, average: np.ndarray, fermi=None, exchange=None) -> Potent
         float(sides[1].mean()),
         float(max(np.ptp(side) for side in sides)),
         fermi,
+        float(drop),
         exchange,
     )
 
@@ -98,9 +104,13 @@ def assess(data: Potential) -> list[Finding]:
         found.append(problem(f"The potential changes by {data.variation:.3f} eV in the vacuum, so there "
                              "is no clear vacuum level. Use more vacuum. If the two surfaces differ, "
                              "add LDIPOL = .TRUE. and IDIPOL = 3."))
+    elif abs(data.drop) > SAME:
+        found.append(problem(f"The potential falls steadily by about {abs(data.drop):.2f} eV through the "
+                             "vacuum. The two surfaces differ, and there is no dipole correction, so "
+                             "neither work function is right. Add LDIPOL = .TRUE. and IDIPOL = 3."))
     else:
         found.append(good("The potential is flat in the vacuum."))
-    if abs(data.above - data.below) > SAME and data.variation <= FLAT:
+    if abs(data.above - data.below) > SAME >= abs(data.drop) and data.variation <= FLAT:
         found.append(warning("The two surfaces have different vacuum levels, so each has its own "
                              "work function."))
     if data.vacuum < 12:

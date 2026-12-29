@@ -126,6 +126,10 @@ def _mobility() -> None:
         return
     show_values([("Mobility", value, "cm²/(V s)", 1),
                  ("Mobility with the factor 2/3", value * 2 / 3, "cm²/(V s)", 1)])
+    if max(mass, other) > 1.5 * min(mass, other):
+        st.warning("The two effective masses differ strongly. This formula uses the stiffness and "
+                   "deformation potential of one direction only, so it exaggerates the difference "
+                   "between the directions and can even name the wrong fast direction.")
     st.caption("Both forms are used in papers. State which one you report. Real mobility is often "
                "lower, because optical phonons and defects are left out.")
     show_method("$$\\mu = \\frac{e\\hbar^3 C_{2D}}{k_B T\\, m^* m_d\\, E_1^2},\\quad "

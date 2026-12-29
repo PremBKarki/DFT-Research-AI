@@ -156,6 +156,19 @@ def test_plot_files():
     assert "a,0.0,0.0" in to_csv(plot).decode("utf-8-sig")
 
 
+def test_plots_do_not_use_the_unsafe_json_library(database, monkeypatch):
+    import orjson
+
+    def refuse(*_, **__):
+        raise AssertionError("orjson was used")
+
+    monkeypatch.setattr(orjson, "dumps", refuse)
+    folder = _folder(database, "phonons")
+    band_yaml(folder / "band.yaml", [[0, 0, 0], [1, 2, 3], [2, 3, 4]])
+    app = _press(_open("dynamical"), "Analyze")
+    assert not app.exception and app.get("plotly_chart")
+
+
 def test_property_agents_use_the_shared_rules(claude):
     provider = get_provider(get_settings())
     modules = [agent.module for agent in AGENTS if agent.phase == 5]

@@ -174,6 +174,7 @@ def read_bands(folder: Path) -> Bands:
         source, raw = "EIGENVAL and OUTCAR", _from_text(folder)
     kpoints, weights, energies, is_path, electrons, noncollinear, fermi, structure, settings = raw
     extra = weights < 1e-10
+    everywhere, every_point = energies, kpoints  # a band edge can also lie on the regular grid
     if extra.any() and not extra.all():  # hybrid functionals: the path has zero weight
         kpoints = kpoints[extra]
         energies = {spin: values[extra] for spin, values in energies.items()}
@@ -195,8 +196,8 @@ def read_bands(folder: Path) -> Bands:
         fermi,
         electrons,
         is_path,
-        find_gap(energies, electrons, capacity, kpoints),
-        {s: spin_gap(e, fermi) for s, e in energies.items()} if fermi is not None else {},
+        find_gap(everywhere, electrons, capacity, every_point),
+        {s: spin_gap(e, fermi) for s, e in everywhere.items()} if fermi is not None else {},
         settings,
         source=source,
     )

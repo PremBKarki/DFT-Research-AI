@@ -23,7 +23,8 @@ def test_answer_is_streamed_with_usage(claude):
     assert info == Completion("claude-opus-5-6", 1205, 42, truncated=False)
 
     sent = claude.requests[0]
-    assert sent["body"]["system"] == research_agent.SYSTEM_PROMPT
+    assert sent["body"]["system"].startswith(research_agent.SYSTEM_PROMPT)
+    assert "Checked background facts" in sent["body"]["system"]  # the question names band gaps
     assert sent["body"]["fallbacks"] == "default"
     assert "server-side-fallback-2026-07-01" in sent["headers"]["anthropic-beta"]
 

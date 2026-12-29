@@ -107,6 +107,20 @@ def test_only_a_structure_gives_notes(tmp_path):
     assert "ISPIN = 1" in job_setup.vasp_package(setup, ["static"])["01_static/INCAR"]
 
 
+def test_spin_orbit_run_keeps_its_moments(tmp_path):
+    (tmp_path / "POSCAR").write_text(POSCAR)
+    incar = "ENCUT = 500\nLSORBIT = .TRUE.\nMAGMOM = 0 0 0  0 0 1  0 0 -1\nPARAM1 = 0.1833\nNUPDOWN = 2\n"
+    (tmp_path / "INCAR").write_text(incar)
+    setup, notes = job_setup.from_folder(tmp_path)
+    assert setup.moments is None and any("along x, y and z" in note for note in notes)
+    text = job_setup.vasp_package(setup, ["static"])["01_static/INCAR"]
+    assert "MAGMOM = 0 0 0  0 0 1  0 0 -1" in text and "ISPIN" not in text
+    assert "PARAM1 = 0.1833" in text and "NUPDOWN = 2" in text and "LMAXMIX = 4" in text
+    setup.moments = [0, 2, -2]
+    text = job_setup.vasp_package(setup, ["static"])["01_static/INCAR"]
+    assert text.count("MAGMOM") == 1 and "MAGMOM = 0 0 0  0 0 2  0 0 -2" in text
+
+
 def test_moments_are_expanded():
     assert job_setup.expand("3*0.0 1 2 * -1") == [0, 0, 0, 1, -1, -1]
     assert job_setup.expand("1 x") == []
@@ -236,7 +250,7 @@ def test_vasp_script_stops_at_problems(vasp):
 @needs_bash
 def test_minimum_at_the_edge_stops_the_script(tmp_path, setup, vasp):
     _, _, env = vasp
-    setup.lattice = [3.0, 3.05, 3.1, 3.15]
+    setup.lattice = [2.95, 3.0, 3.05, 3.1, 3.15]
     folder = _write(tmp_path / "edge", job_setup.vasp_package(setup, ["lattice", "relax"]))
     code, output = _run(folder, **env)
     assert code == 1 and "edge of the scan" in output and not (folder / "02_relax/OUTCAR").exists()

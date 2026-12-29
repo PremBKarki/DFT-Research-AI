@@ -63,5 +63,10 @@ def render() -> None:
         "- Compare energies only within one source and method.\n"
         "- For a single layer, c includes the vacuum. Its hull distance may not include "
         "the energy needed to separate it from the bulk; compare the formation energies.\n"
-        "- These functionals usually underestimate band gaps."
+        "- These functionals usually underestimate band gaps.\n"
+        "- Data sources: [Materials Project](https://materialsproject.org) and "
+        "[OQMD](https://oqmd.org), both under "
+        "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (Materials Project entries from "
+        "GNoME: non-commercial use only), and [JARVIS-DFT](https://jarvis.nist.gov) of NIST. If you "
+        "publish a value, cite the database as its website asks."
     )

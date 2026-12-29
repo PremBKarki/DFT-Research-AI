@@ -12,11 +12,13 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 APP_NAME = "DFT Research AI"
+APP_VERSION = "1.0.0"  # saved with results; change it in CITATION.cff too
 TAGLINE = "Intelligent Computational Materials Science Research Assistant"
 CURRENT_PHASE = 9
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 DEFAULT_OLLAMA_MODEL = "qwen3:4b"  # 2.5 GB, for computers with 8 to 16 GB of memory
 ROOT = Path(__file__).resolve().parent.parent
+LOG_FOLDER = ROOT / "logs"
 _logging_lock = threading.Lock()
 # Set only by the online demo, where every visitor has separate data.
 _visitor: ContextVar["Settings | None"] = ContextVar("visitor", default=None)
@@ -111,10 +113,9 @@ def setup_logging(level: str) -> None:
         logger.setLevel(level)
         if logger.handlers:
             return
-        log_dir = ROOT / "logs"
-        log_dir.mkdir(exist_ok=True)
+        LOG_FOLDER.mkdir(exist_ok=True)
         handler = RotatingFileHandler(
-            log_dir / "app.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8"
+            LOG_FOLDER / "app.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8"
         )
         handler.setFormatter(
             logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")

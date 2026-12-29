@@ -1,8 +1,15 @@
 """Search tools with shortened copies of real answers. No internet is used."""
 
+import io
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import httpx2
-import pymupdf
 import pytest
+from matplotlib import rc_context
+from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.figure import Figure
+from pypdf import PdfReader, PdfWriter
 
 from tests.fake_claude import PAGE_1, PAGE_2
 from tools import literature_search, materials_database, web
@@ -110,16 +117,55 @@ def test_bibtex_must_be_real(internet):
     internet["doi.org"] = httpx2.Response(200, text=" @article{A_2024, title={T}}")
     assert literature_search.bibtex("10.1000/x").startswith("@article")
     internet["doi.org"] = httpx2.Response(200, text="<html>")
+    web._cache.clear()
     for doi in ("10.1000/x", "", "../etc"):
         with pytest.raises(ServiceError):
             literature_search.bibtex(doi)
 
 
-def make_pdf(*pages, **options):
-    document = pymupdf.open()
-    for text in pages:
-        document.new_page().insert_textbox((50, 50, 550, 800), text, fontname="cour", fontsize=9)
-    return document.tobytes(**options)
+def make_pdf(*pages):
+    target = io.BytesIO()
+    with rc_context({"pdf.fonttype": 42}), PdfPages(target) as document:
+        for text in pages:
+            figure = Figure(figsize=(8.3, 11.7))
+            figure.text(0.05, 0.95, text.replace("$", r"\$"), va="top", fontsize=6, family="monospace")
+            document.savefig(figure)
+    return target.getvalue()
+
+
+def encrypt(content, user, owner):
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(content)))
+    writer.encrypt(user, owner, algorithm="AES-256")
+    target = io.BytesIO()
+    writer.write(target)
+    return target.getvalue()
+
+
+def test_services_get_one_request_at_a_time_with_a_pause(monkeypatch):
+    monkeypatch.setattr(web, "GAPS", {"arXiv": 0.1})
+    times = []
+
+    def get(url, **_):
+        start = time.monotonic()
+        time.sleep(0.02)
+        times.append((start, time.monotonic()))
+        return httpx2.Response(200, text=url)
+
+    monkeypatch.setattr(web.httpx2, "get", get)
+    urls = [f"https://export.arxiv.org/{i}" for i in (1, 2, 3, 1, 2, 3)]
+    with ThreadPoolExecutor(6) as pool:
+        texts = list(pool.map(lambda url: web.fetch("arXiv", url).text, urls))
+    assert texts == urls
+    assert len(times) == 3  # repeated searches are answered from memory
+    assert all(b[0] - a[1] >= 0.09 for a, b in zip(times, times[1:], strict=False))
+
+
+def test_failed_requests_are_not_remembered(monkeypatch):
+    answers = iter([httpx2.Response(500), httpx2.Response(200, text="ok")])
+    monkeypatch.setattr(web.httpx2, "get", lambda *_, **__: next(answers))
+    with pytest.raises(ServiceError):
+        web.fetch("X", "https://example.org")
+    assert web.fetch("X", "https://example.org").text == "ok"
 
 
 def test_pdf_text_is_read():
@@ -128,8 +174,13 @@ def test_pdf_text_is_read():
     assert quote_is_on_page("VASP with a cutoff of 520 eV", pages, 1)
 
 
+def test_pdf_with_print_restriction_is_read():
+    pages = read_pages(encrypt(make_pdf(PAGE_1, PAGE_2), "", "owner"))
+    assert quote_is_on_page("Sc2C is -0.42 eV", pages, 2)
+
+
 def test_unusable_pdfs_are_explained():
-    locked = make_pdf(PAGE_1, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="a", owner_pw="b")
+    locked = encrypt(make_pdf(PAGE_1), "a", "b")
     for content, message in [
         (b"MZ program", "not a PDF"),
         (b"%PDF-1.7 broken", "damaged|no text"),

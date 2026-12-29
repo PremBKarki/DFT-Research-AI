@@ -196,7 +196,7 @@ def _phonon(folder: Path, summary: Summary) -> None:
     summary.values["Highest phonon frequency"] = float(bands.frequencies.max())
     if bands.lowest >= -phonon_analysis.NOISE:
         summary.values["Dynamical stability"] = "Stable on this path"
-    elif bands.near_gamma:
+    elif bands.near_gamma and (bands.gamma_optical or 0) >= -phonon_analysis.NOISE:
         summary.values["Dynamical stability"] = "Imaginary only near Γ"
     else:
         summary.values["Dynamical stability"] = "Unstable"

@@ -39,13 +39,17 @@ def spectra(energy: np.ndarray, real: np.ndarray, imaginary: np.ndarray) -> dict
     }
 
 
-def absorbance(energy: np.ndarray, imaginary: np.ndarray, height: float) -> np.ndarray:
+def absorbance(
+    energy: np.ndarray, real: np.ndarray, imaginary: np.ndarray, height: float
+) -> np.ndarray:
     """Share of light absorbed by a free-standing layer at normal incidence.
 
-    A = E L eps2 / (hbar c). The cell height L cancels the dilution by vacuum. Valid while
-    A is small.
+    The layer is a sheet with the conductivity s = (E L / hbar c) (eps2 - i (eps1 - 1)), in units of
+    the vacuum's. A = 4 Re s / |2 + s|^2, at most 50 %. For small s this is E L eps2 / (hbar c). The
+    cell height L cancels the dilution by vacuum.
     """
-    return energy * height * 1e-8 * imaginary / HBAR_C
+    scale = energy * height * 1e-8 / HBAR_C
+    return 4 * scale * imaginary / ((2 + scale * imaginary) ** 2 + (scale * (real - 1)) ** 2)
 
 
 def polarizability(static: float, height: float) -> float:

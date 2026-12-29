@@ -16,6 +16,21 @@ from core.config import ROOT, Settings, get_settings, use_settings
 from database import db
 
 EXAMPLES = ROOT / "demo" / "examples"
+SOURCE = "https://github.com/PremBKarki/DFT-Research-AI"
+NOTICE = f"""\
+- **Do not enter or upload personal data**, confidential data or licensed files.
+- Files and entries are kept in a temporary folder on a server of Streamlit (Snowflake) in the
+  United States and deleted when you leave or reload. The app itself has no accounts and no
+  advertising. Streamlit collects its own usage data:
+  [privacy notice](https://streamlit.io/privacy-policy).
+- Search words are sent to the literature and materials services named on the search pages.
+- Free, for research and teaching, **without any warranty**. Check every result against the original
+  program before you publish it.
+- [Source code]({SOURCE}) under the MIT licence. Questions, problems and privacy requests:
+  [issues]({SOURCE}/issues) (public, so without personal data).
+- Independent project, not affiliated with or approved by VASP Software GmbH or the developers of the
+  other programs named here.
+"""
 
 
 def start() -> None:
@@ -26,6 +41,8 @@ def start() -> None:
     st.warning("**Online demo.** The examples are public test files, not research results. Your data "
                "is deleted when you leave or reload. Do not upload POTCAR files or unpublished data. "
                "AI answers are switched off.")
+    with st.expander("Privacy, licence and source code"):
+        st.markdown(NOTICE)
 
 
 @st.cache_resource(show_spinner="Preparing the examples...")

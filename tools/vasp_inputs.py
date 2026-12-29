@@ -19,6 +19,12 @@ KINDS = (
 )
 
 
+def mixing(structure) -> int:
+    """LMAXMIX for the elements: 6 with f electrons, 4 with d electrons, else the default 2."""
+    blocks = {element.block for element in structure.composition.elements}
+    return 6 if "f" in blocks else 4 if "d" in blocks else 2
+
+
 def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: bool) -> str:
     """Return an INCAR template with a comment on every choice."""
     if kind not in KINDS:
@@ -30,7 +36,10 @@ def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: b
         "PREC   = Accurate",
         f"EDIFF  = {'1E-7' if kind == 'Elastic constants' else '1E-6'}       # eV; electronic convergence",
         "LREAL  = .FALSE.    # exact; Auto is faster for large cells",
+        "LASPH  = .TRUE.     # non-spherical parts inside the atoms; same value in all runs",
     ]
+    if (value := mixing(structure)) > 2:
+        lines.append(f"LMAXMIX = {value}         # needed for DFT + U and for runs with ICHARG = 11")
     if kind == "Density of states":
         lines += [
             "ICHARG = 11         # keeps the charge; needs CHGCAR from a static run",
@@ -220,7 +229,9 @@ def _check_incar(tags, structure, slab: bool, potentials) -> list[Finding]:
         elif _value(tags, "ISIF", 2) >= 3 and relaxes and cutoff < 1.3 * needed:
             found.append(warning(f"When the cell changes, ENCUT should be about 1.3 times "
                                  f"ENMAX: {1.3 * needed:.0f} eV here."))
-    if relaxes and _value(tags, "ISIF", 2) >= 3 and slab:
+    if relaxes and _value(tags, "ISIF", 2) >= 3 and slab and (
+        "LATTICE_CONSTRAINTS" not in tags
+    ):
         found.append(problem("ISIF >= 3 also relaxes the vacuum of a slab, which can "
                              "collapse. Use ISIF = 2, or a method that keeps c fixed."))
     if relaxes and smearing == -5:

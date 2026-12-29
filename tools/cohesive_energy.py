@@ -28,6 +28,11 @@ def check_atom(run: Total) -> list[Finding]:
         if shortest < 10:
             found.append(warning(f"{element} atom: the box is only {shortest:.1f} Å wide. Use about "
                                  "12 to 15 Å, so that copies of the atom do not interact."))
+        a, b, c = (sum(x * x for x in row) ** 0.5 for row in run.lattice)
+        if max(a, b, c) - min(a, b, c) < 0.01:
+            found.append(warning(f"{element} atom: all sides of the box are equal. This can force too "
+                                 "high a symmetry on the electrons. Use slightly different sides, for "
+                                 "example 14 × 15 × 16 Å, and compare the energies."))
     return found
 
 

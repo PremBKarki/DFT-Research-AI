@@ -14,7 +14,7 @@ from pathlib import Path
 from tools.energies import _grid
 from tools.qe_reader import _centre_shift
 from tools.structure_analyzer import StructureError, kpoint_grid, layer, read_structure, to_poscar
-from tools.vasp_inputs import _read_incar, band_path, make_band_kpoints
+from tools.vasp_inputs import _read_incar, band_path, make_band_kpoints, mixing
 
 VASP_STEPS = {
     "lattice": "Lattice scan of a layer, atoms relaxed at each size",
@@ -35,7 +35,8 @@ SCHEDULERS = ("None", "SLURM", "PBS")
 _KEPT = (
     "PREC", "LREAL", "ADDGRID", "LASPH", "ISYM", "ALGO", "NELM", "GGA", "METAGGA", "IVDW", "LUSE_VDW",
     "AGGAC", "ZAB_VDW", "LHFCALC", "HFSCREEN", "AEXX", "LSORBIT", "LNONCOLLINEAR", "SAXIS",
-    "LDIPOL", "IDIPOL", "NELECT",
+    "LDIPOL", "IDIPOL", "DIPOL", "NELECT", "NUPDOWN", "LMAXMIX", "PARAM1", "PARAM2", "BPARAM",
+    "CPARAM",
 )
 _SMEARING = {True: ("1", "0.1"), False: ("0", "0.05")}
 
@@ -98,6 +99,17 @@ def from_folder(folder: Path) -> tuple[Setup, list[str]]:
         if any(expand(tags.get("LDAUJ", ""))) or tags.get("LDAUTYPE", "2").strip() != "2":
             raise ValueError("Only DFT + U with LDAUTYPE = 2 and J = 0 is supported here.")
     setup.other = {name: tags[name] for name in _KEPT if name in tags}
+    if _noncollinear(setup):
+        # Each atom has a moment along x, y and z here, and ISPIN has no effect.
+        vectors = expand(tags.get("MAGMOM", ""))
+        if len(vectors) == 3 * len(structure):
+            setup.moments, setup.other["MAGMOM"] = None, tags["MAGMOM"]
+            notes = [note for note in notes if not note.startswith("MAGMOM")]
+            notes.append("This run has moments along x, y and z. They are copied as they are; moments "
+                         "entered here would replace them and point along z.")
+        else:
+            notes.append("This run has spin-orbit coupling or non-collinear moments, but MAGMOM does not "
+                         "have three values for each atom. Check the starting moments.")
     if (folder / "OUTCAR").is_file():
         with (folder / "OUTCAR").open(encoding="utf-8", errors="replace") as lines:
             for line in lines:
@@ -107,6 +119,11 @@ def from_folder(folder: Path) -> tuple[Setup, list[str]]:
                 elif "Iteration" in line:
                     break
     return setup, notes
+
+
+def _noncollinear(setup: Setup) -> bool:
+    return any(setup.other.get(tag, "F").strip(". ").upper().startswith("T")
+               for tag in ("LSORBIT", "LNONCOLLINEAR"))
 
 
 def _text(path: Path) -> str:
@@ -176,8 +193,8 @@ def vasp_package(setup: Setup, steps: list[str]) -> dict[str, str]:
     if "lattice" in steps:
         if not setup.slab:
             raise ValueError("The lattice scan is for layers. The relaxation also changes a bulk cell.")
-        if len(setup.lattice) < 4 or sorted(set(setup.lattice)) != list(setup.lattice):
-            raise ValueError("The lattice scan needs at least four rising values of a.")
+        if len(setup.lattice) < 5 or sorted(set(setup.lattice)) != list(setup.lattice):
+            raise ValueError("The lattice scan needs at least five rising values of a.")
     hybrid = setup.other.get("LHFCALC", "F").strip(". ").upper().startswith("T")
     if (hybrid or setup.other.get("METAGGA")) and {"dos", "bands"} & set(steps):
         raise ValueError("With a hybrid or meta-GGA functional, VASP cannot use a fixed charge "
@@ -209,9 +226,16 @@ def _incar(setup: Setup, step: str) -> str:
         "# The same in all steps",
         f"ENCUT = {setup.cutoff:g}",
     ]
-    lines += [f"{name} = {value}" for name, value in {
-        "PREC": "Accurate", "LREAL": ".FALSE.", "LASPH": ".TRUE.", **setup.other}.items()]
-    if setup.moments is None:
+    other = {"PREC": "Accurate", "LREAL": ".FALSE.", "LASPH": ".TRUE.", **setup.other}
+    # DFT + U and runs with a fixed charge need the d and f parts of the charge density.
+    other["LMAXMIX"] = str(max(int(_first(other.get("LMAXMIX")) or 2), mixing(setup.structure)))
+    vectors = other.pop("MAGMOM", None)
+    lines += [f"{name} = {value}" for name, value in other.items()]
+    if _noncollinear(setup):
+        if setup.moments is not None:
+            vectors = "  ".join(f"0 0 {m:g}" for m in setup.moments)
+        lines += [f"MAGMOM = {vectors}"] if vectors else []
+    elif setup.moments is None:
         lines.append("ISPIN = 1")
     else:
         lines += ["ISPIN = 2", "MAGMOM = " + " ".join(f"{m:g}" for m in setup.moments)]
@@ -221,7 +245,7 @@ def _incar(setup: Setup, step: str) -> str:
             f"# DFT + U, order: {' '.join(setup.elements)}", "LDAU = .TRUE.", "LDAUTYPE = 2",
             "LDAUL = " + " ".join(map(str, shells)),
             "LDAUU = " + " ".join(f"{setup.hubbard.get(e, 0.0):g}" for e in setup.elements),
-            "LDAUJ = " + " ".join("0" for _ in shells), f"LMAXMIX = {2 * max(shells)}",
+            "LDAUJ = " + " ".join("0" for _ in shells),
         ]
     lines += ["", f"# This step: {VASP_STEPS[step]}", f"EDIFF = {'1E-6' if step == 'lattice' else '1E-7'}"]
     if step == "dos":

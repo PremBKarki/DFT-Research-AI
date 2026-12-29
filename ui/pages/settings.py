@@ -2,11 +2,13 @@
 
 import platform
 from dataclasses import replace
+from datetime import date
 
 import streamlit as st
 
 from core.config import ROOT, Settings, get_settings, save_api_key
 from core.llm import LLMError, get_provider
+from database import backup
 from ui.components import choose_ai
 
 
@@ -28,6 +30,8 @@ def render() -> None:
     with paid:
         _claude(replace(settings, llm_provider="claude"))
 
+    _backup(settings)
+
     st.header("Appearance")
     st.write("Choose light or dark from the menu at the top right, under Settings.")
 
@@ -38,6 +42,19 @@ def render() -> None:
         f"- Project folder: `{ROOT}`\n"
         f"- Database: `{settings.database_path}`"
     )
+
+
+def _backup(settings: Settings) -> None:
+    st.header("Backup")
+    st.write("One ZIP file with your projects, conversations, saved results, manuscripts, papers and "
+             "books. Keep it on another disk.")
+    st.download_button(
+        "Download backup (ZIP)", lambda: backup.create(settings.database_path),
+        f"dft_research_backup_{date.today():%Y-%m-%d}.zip", on_click="ignore",
+    )
+    st.caption(f"Not included: your API keys (.env) and the folder "
+               f"`{settings.database_path.parent / 'calculations'}`, which can be very large. Copy "
+               "that folder yourself. To restore, see Back up and move in docs/USER_GUIDE.md.")
 
 
 def _ollama(settings: Settings) -> None:

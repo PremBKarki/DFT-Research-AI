@@ -15,9 +15,10 @@ from tests.test_codes import LAYER
 from tests.test_energy import outcar
 from tools import literature_search, material_comparison, materials_database
 from tools.calculation_summary import collect
+from tools.dft_facts import for_question
 from tools.literature_search import Paper
 from tools.materials_database import Material, SearchResult
-from tools.number_check import unknown_numbers
+from tools.number_check import input_problems, unknown_numbers
 from tools.web import ServiceError
 
 
@@ -95,6 +96,24 @@ def test_finished_reports_survive_an_interruption():
 )
 def test_unknown_numbers(answer, found):
     assert unknown_numbers(answer, '{"gap": 0.5134, "energy": -7236.20221}') == found
+
+
+def test_unit_prefixes_count_only_with_a_unit():
+    known = '{"a": 3.2, "gap": 0.32}'
+    assert unknown_numbers("The gap is 320 meV, 32 % of the total.", known) == []
+    assert unknown_numbers("It has 320 atoms in 32 cells.", known) == ["320", "32"]
+
+
+def test_incar_of_the_ai_is_checked():
+    bad = "Use:\n```\nENCUT = 520\nISMEAR = -5\nIBRION = 2\nNSW = 50\nEDIFFG = -0.01\n```"
+    assert any("inaccurate forces" in text for text in input_problems(bad))
+    assert input_problems("```\nENCUT = 520\nISMEAR = 0\nSIGMA = 0.05\n```\n```\n&SYSTEM\n```") == []
+
+
+def test_checked_facts_follow_the_question():
+    assert "tetrahedron" in for_question("What does ISMEAR = -5 do?")
+    assert "Dudarev" not in for_question("What does ISMEAR = -5 do?")
+    assert for_question("Hello") == ""
 
 
 def _calculations(database):

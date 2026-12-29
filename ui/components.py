@@ -14,10 +14,10 @@ from pathlib import Path
 import streamlit as st
 
 from core.agent_manager import load_agent
-from core.config import get_settings, save_provider
+from core.config import APP_NAME, APP_VERSION, get_settings, save_provider
 from core.llm import LLMError, get_provider
 from database import db
-from tools.number_check import unknown_numbers
+from tools.number_check import input_problems, unknown_numbers
 
 log = logging.getLogger("dft.ui")
 
@@ -205,7 +205,8 @@ def _plain(value):
 
 def finish(module: str, key: str, facts: dict, example: str) -> None:
     """Offer the results as a file, then questions about them."""
-    text = json.dumps(facts, ensure_ascii=False, indent=2, default=_plain)
+    text = json.dumps({"written_by": f"{APP_NAME} {APP_VERSION}", **facts}, ensure_ascii=False,
+                      indent=2, default=_plain)
     st.download_button(
         "Download results (JSON)", text, f"{key}_results.json", key=f"{key}_json",
         help="Values, settings and a checksum of each input file",
@@ -235,6 +236,9 @@ def choose_ai(key: str) -> None:
         settings.llm_provider if settings.llm_provider in AI_CHOICES else None)
     st.radio("AI for answers", AI_CHOICES, format_func=AI_CHOICES.get, horizontal=True, key=name,
              on_change=changed)
+    if settings.local_ai:
+        st.caption("The free AI is a small model. In our tests it stated the meaning of VASP settings "
+                   "wrongly several times. Check every statement before you use it.")
 
 
 def ask_agent(
@@ -272,6 +276,14 @@ def ask_agent(
     if key in st.session_state and st.session_state[key][0] == data:
         st.markdown(st.session_state[key][1])
         show_unknown_numbers(unknown_numbers(st.session_state[key][1], data + question))
+        show_input_problems(st.session_state[key][1])
+
+
+def show_input_problems(answer: str) -> None:
+    """Warn about an INCAR of the AI that breaks the app's own rules."""
+    if found := input_problems(answer):
+        st.warning("The app's own check of the INCAR in this answer found:\n\n"
+                   + "\n".join(f"- {escape(text)}" for text in found))
 
 
 def show_unknown_numbers(numbers: list[str]) -> None:

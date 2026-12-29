@@ -15,6 +15,7 @@ from ui.components import (
     show_values,
     storage_errors,
 )
+from ui.energy_inputs import read
 
 
 @storage_errors
@@ -96,11 +97,14 @@ def _compare() -> None:
         try:
             with st.spinner("Reading files..."):
                 runs = {n: _read(n, names[n]) for n in chosen}
-                rows, findings = magnetic_analysis.compare(runs)
+                totals = [read(n, names[n]) for n in chosen]
+                rows, findings = magnetic_analysis.compare(runs, totals)
         except ValueError as error:
             st.error(str(error))
         else:
-            settings = {name: run.settings for name, run in runs.items()}
+            settings = {total.name: {**runs[total.name].settings, **total.settings,
+                                     "U_eV": total.hubbard, "k_point_grid": total.grid}
+                        for total in totals}
             st.session_state["magnetic_comparison"] = (rows, findings, settings)
     if "magnetic_comparison" not in st.session_state:
         return

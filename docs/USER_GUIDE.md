@@ -50,14 +50,16 @@ point for the other.
 
 ## From calculations to a manuscript
 
-1. **VASP Workspace:** check each run. Repeat runs with a red message before you go on.
-2. **Convergence Analysis:** confirm ENCUT and the k-point grid.
-3. **Property and energy pages:** analyze the runs. Press **Add to Material Comparison** for each
+1. **Calculation Overview:** see which runs did not finish or converge. **VASP Workspace:** check
+   each important run. Repeat runs with a red message before you go on.
+2. **Lattice Scan:** find the equilibrium lattice constant from runs at several sizes.
+3. **Convergence Analysis:** confirm ENCUT and the k-point grid.
+4. **Property and energy pages:** analyze the runs. Press **Add to Material Comparison** for each
    result that you want to keep.
-4. **Material Comparison:** add database and literature values, read the warnings, and export
+5. **Material Comparison:** add database and literature values, read the warnings, and export
    tables and plots.
-5. **Literature Search:** save the papers you want to cite.
-6. **Scientific Writing:** choose materials and papers, write or draft the sections, read every
+6. **Literature Search:** save the papers you want to cite.
+7. **Scientific Writing:** choose materials and papers, write or draft the sections, read every
    sentence, and export.
 
 ## Work with several agents
@@ -107,9 +109,16 @@ these programs. They need Linux (or WSL), and WIEN2k needs a licence.
 
 ## Back up and move
 
-Everything of value is in two places: the `data` folder (the database `dft_research.db`, papers and
-calculations) and `.env` (your key). Stop the app, then copy both to another disk. Git does **not**
-save them. On a new computer, clone the project, copy both back and start `start.bat`.
+Git does **not** save your data. Back it up regularly, for example every week:
+
+1. **Settings > Backup > Download backup (ZIP)** saves projects, conversations, results, manuscripts,
+   papers, books and prepared jobs. Move the file to another disk.
+2. Copy the folder `data/calculations` yourself. It is not in the ZIP because it can be very large.
+3. The ZIP does not contain `.env` with your API keys. On a new computer, enter the key again.
+
+To restore, or to move to a new computer: install the app, but do not start it (or stop it). Unzip
+the backup into the `data` folder and copy `calculations` back there. This **replaces** the database
+that is in the folder, so rename an existing `dft_research.db` first. Then start `start.bat`.
 
 ## Update
 

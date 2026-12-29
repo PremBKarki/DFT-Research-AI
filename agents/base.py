@@ -1,6 +1,7 @@
 """Functions shared by agents that explain data computed by Python."""
 
 from core.llm import Completion, Provider
+from tools.dft_facts import for_question
 
 RULES = """\
 The message contains facts that a program read or calculated, as JSON, and a question \
@@ -29,5 +30,5 @@ def write(provider: Provider, system: str, content: str) -> str:
 
 def explain(provider: Provider, role: str, facts: str, question: str) -> str:
     return write(
-        provider, f"{role}\n\n{RULES}", f"<facts>\n{facts}\n</facts>\n\n{question}"
+        provider, f"{role}\n\n{RULES}{for_question(question)}", f"<facts>\n{facts}\n</facts>\n\n{question}"
     )
