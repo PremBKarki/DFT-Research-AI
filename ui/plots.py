@@ -8,9 +8,10 @@ from dataclasses import dataclass, field
 import numpy as np
 import streamlit as st
 
-# Colours that stay distinct for colour-blind readers; the order is fixed.
-LIGHT = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
-DARK = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263")
+# Found by a search: every pair stays distinct, also for red-green colour-blind readers, and each has a
+# contrast of at least 3 : 1. The tests check both, so measure before you change one. The order is fixed.
+LIGHT = ("#1824e4", "#c01800", "#0c9c9c", "#b48400", "#900090", "#0c6c3c", "#9c78fc", "#fc4884")
+DARK = ("#6090fc", "#e4003c", "#3ca884", "#d88400", "#905490", "#007800", "#9c00fc", "#f03ccc")
 DASHES = {"solid": "-", "dash": "--", "dot": ":"}
 SYMBOLS = (("circle", "o"), ("square", "s"), ("diamond", "D"), ("triangle-up", "^"))
 

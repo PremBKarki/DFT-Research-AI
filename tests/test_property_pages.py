@@ -1,6 +1,9 @@
 """Phase 5 pages, plots and agents."""
 
+import itertools
 import json
+import tomllib
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,9 +14,46 @@ from core.llm import get_provider
 from tests.test_dft_pages import _open, _press
 from tests.test_properties import OUTCAR, band_yaml, cubic
 from tools import band_analysis, dos_analysis, optical_analysis
-from ui.plots import Line, Plot, branches, export, to_csv
+from ui.plots import DARK, LIGHT, Line, Plot, branches, export, to_csv
 
 SETTINGS = {"formula": "Sc2C", "functional": "GGA", "ISMEAR": 0}
+
+
+# What red-green colour-blind readers see: Machado et al. (2009), doi:10.1109/TVCG.2009.113
+VISION = {
+    "protan": [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216],
+               [-0.003882, -0.048116, 1.051998]],
+    "deutan": [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413],
+               [-0.011820, 0.042940, 0.968881]],
+}
+
+
+def _linear(color):
+    v = np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)]) / 255
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def _oklab(linear):
+    cones = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
+                      [0.0883024619, 0.2817188376, 0.6299787005]]) @ np.clip(linear, 0, 1)
+    return 100 * np.array([[0.2104542553, 0.7936177850, -0.0040720468],
+                           [1.9779984951, -2.4285922050, 0.4505937099],
+                           [0.0259040371, 0.7827717662, -0.8086757660]]) @ np.cbrt(cones)
+
+
+@pytest.mark.parametrize("theme, colors", [("light", LIGHT), ("dark", DARK)])
+def test_plot_colours_can_be_seen_and_told_apart(theme, colors):
+    config = tomllib.loads(Path(".streamlit/config.toml").read_text(encoding="utf-8"))
+    weights = np.array([0.2126, 0.7152, 0.0722])
+    ground = weights @ _linear(config["theme"][theme]["backgroundColor"])
+    for color in colors:
+        low, high = sorted((weights @ _linear(color), ground))
+        assert (high + 0.05) / (low + 0.05) >= 3, color  # WCAG 2.1, 1.4.11
+    for a, b in itertools.combinations(colors, 2):
+        assert np.linalg.norm(_oklab(_linear(a)) - _oklab(_linear(b))) >= 15, (a, b)
+        for name, matrix in VISION.items():
+            seen = [_oklab(np.array(matrix) @ _linear(color)) for color in (a, b)]
+            assert np.linalg.norm(seen[0] - seen[1]) >= 8, (name, a, b)
 
 
 def _folder(database, name):

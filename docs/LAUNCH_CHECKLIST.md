@@ -22,6 +22,7 @@ public demo with example files and AI switched off, and for the source code unde
 | Licences | Licences of all packages; the one AGPL package was replaced | Compatible with MIT |
 | Services | Request limits of arXiv and Crossref, credits of the data providers | Followed |
 | Accessibility | Contrast of texts | At least 5.8 : 1 (passed) |
+| Accessibility | Plot colours, light and dark: contrast, and every pair as red-green colour-blind readers see it | At least 3 : 1, and all pairs distinct (corrected after version 1.0.0) |
 | Way back | `git revert` and a push restore the earlier demo | Documented, not rehearsed |
 
 ## Corrected in this version
@@ -61,8 +62,8 @@ of `pw.x`, `dos.x` and `projwfc.x` (29 December 2026). Corrected:
   go wrong. The goal of less than 1 % wrong statements is **not** met. AI stays off in the public demo.
 - The check of numbers in AI answers compares values and signs, not their meaning. A missing minus sign is
   not reported if the sentence has a word such as "below" or "lower".
-- Four of the eight plot colours have a contrast below 3 : 1 on white. Lines also have names, and data can be
-  saved as CSV. Tests with a screen reader were not done.
+- Tests with a screen reader were not done. The rare blue-yellow colour blindness was not a condition for the
+  plot colours. A plot with more than eight lines repeats colours; names and the CSV file still tell them apart.
 - Nobody watches the demo around the clock. Problems are reported as
   [issues](https://github.com/PremBKarki/DFT-Research-AI/issues).
 
