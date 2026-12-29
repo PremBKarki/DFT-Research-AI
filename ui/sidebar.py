@@ -31,6 +31,7 @@ from ui.pages import (
     structure,
     surface,
     thermodynamics,
+    toolkit,
     transport,
     vasp,
     vesta,
@@ -54,6 +55,7 @@ SECTIONS: dict[str, list[Page]] = {
     "Overview": [
         Page("Dashboard", "dashboard", dashboard.render),
         Page("Calculation Overview", "checklist", overview.render),
+        Page("Materials Toolkit", "construction", toolkit.render),
     ],
     "Research": [
         Page("AI Research Assistant", "chat", assistant.render),
@@ -104,19 +106,19 @@ PAGES = [page for pages in SECTIONS.values() for page in pages]
 
 def show_page() -> None:
     """Draw the sidebar and the chosen page."""
-    st.navigation(
-        {
-            section: [
-                st.Page(
-                    page.render,
-                    title=page.title,
-                    icon=f":material/{page.icon}:",
-                    url_path=page.slug,
-                    default=page.title == "Dashboard",
-                )
-                for page in pages
-            ]
-            for section, pages in SECTIONS.items()
-        },
-        expanded=True,
-    ).run()
+    sections = {
+        section: [
+            st.Page(
+                page.render,
+                title=page.title,
+                icon=f":material/{page.icon}:",
+                url_path=page.slug,
+                default=page.title == "Dashboard",
+            )
+            for page in pages
+        ]
+        for section, pages in SECTIONS.items()
+    }
+    # Pages need these objects to link to each other.
+    st.session_state["pages"] = {page.title: page for pages in sections.values() for page in pages}
+    st.navigation(sections, expanded=True).run()

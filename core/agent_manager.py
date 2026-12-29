@@ -149,7 +149,7 @@ AGENTS = (
     AgentInfo(
         "Structure",
         "structure_agent",
-        ("Structure Analysis", "Lattice Scan"),
+        ("Structure Analysis", "Lattice Scan", "Materials Toolkit"),
         4,
         (
             "Analyze lattice parameters, volume and symmetry",

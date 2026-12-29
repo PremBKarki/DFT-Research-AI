@@ -3,7 +3,7 @@
 A research assistant for computational materials science, focused on Density
 Functional Theory (DFT), MXenes and VASP calculations.
 
-**Status: all 9 phases are finished.** The 30 pages and 27 agents are implemented. Calculations
+**Status: all 9 phases are finished.** The 31 pages and 27 agents are implemented. Calculations
 themselves run outside this app, on Linux workstations or clusters. New here? Read the
 [user guide](docs/USER_GUIDE.md).
 
@@ -81,6 +81,9 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   newer and pseudopotentials. Limits: PBE-like functionals with U, D3 and collinear spin; hybrid
   functionals and, for QE, spin-orbit coupling are refused. `run.sh` was tested with stand-in
   programs, not with real VASP or QE.
+- **Materials Toolkit:** write, for example, *XRD of NaCl* or *surface of Cu (111)*. The app finds the crystal
+  in three databases and calculates X-ray patterns and distances, builds vacancies, substitutions and
+  surfaces, and prepares VASP inputs for up to 50 structures at once.
 - **Structure Analysis:** lattice, symmetry, neighbour distances, layer thickness, vacuum, and
   primitive, conventional or supercells, from POSCAR, CONTCAR or CIF.
 - **Lattice Scan:** equilibrium lattice constant and stiffness from five or more runs at different

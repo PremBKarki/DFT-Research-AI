@@ -62,6 +62,24 @@ point for the other.
 7. **Scientific Writing:** choose materials and papers, write or draft the sections, read every
    sentence, and export.
 
+## Materials Toolkit
+
+Write what you need, or upload a structure and choose a tool.
+
+| Example | Result |
+| --- | --- |
+| `XRD of NaCl` | Powder pattern and list of peaks |
+| `distances in Si` | Radial distribution g(r) and number of neighbours |
+| `vacancy in TiO2` | One supercell for each kind of site. Type an element to replace the atom instead |
+| `surface of Cu (111)` | One slab for each termination |
+| `VASP inputs for ScN` | INCAR, KPOINTS and POSCAR; add more files for many materials at once |
+| `Sc2C` | Values of three databases |
+
+- The command box looks for these words and a formula. It is not an AI and needs no key.
+- Check which database entry is chosen. A formula can have several phases.
+- XRD intensities have no heat vibration or preferred orientation. Compare the angles first.
+- Slabs and defects are unrelaxed starting structures. Test the size of the cell.
+
 ## Work with several agents
 
 Open **AI Research Assistant** and choose **Workflows**.
