@@ -139,23 +139,6 @@ def test_slabs_have_the_right_area_and_size():
         toolkit.slabs(copper, (0, 0, 0))
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("Show XRD of NaCl.", (toolkit.XRD, "NaCl", None)),
-    ("surface of Cu (1 1 -1)", (toolkit.SURFACE, "Cu", (1, 1, -1))),
-    ("I need VASP inputs for Sc2C(OH)2", (toolkit.INPUTS, "Sc2C(OH)2", None)),
-    ("In TiO2, make a vacancy", (toolkit.DEFECT, "TiO2", None)),
-    ("distances in Si", (toolkit.RDF, "Si", None)),
-    ("Sc2C", (toolkit.DATABASE, "Sc2C", None)),
-])
-def test_commands(text, expected):
-    assert toolkit.read_command(text) == expected
-
-
-def test_command_without_a_formula_is_explained():
-    with pytest.raises(ValueError, match="capital letters"):
-        toolkit.read_command("xrd of silicon")
-
-
 def test_inputs_for_many_materials():
     files = toolkit.vasp_files({"NaCl": nacl(), "Si": silicon()}, "Static", 520, 0.2, False, False, False)
     with zipfile.ZipFile(io.BytesIO(job_setup.to_zip("vasp_inputs", files))) as archive:
@@ -175,7 +158,7 @@ def test_command_opens_the_tool_with_the_most_stable_entry(database, monkeypatch
     app = _command(monkeypatch, "XRD of NaCl", material(nacl(), entry="JVASP-2", hull_distance=0.3),
                    material(nacl()))
     assert not app.exception and not app.error
-    assert "JVASP-1" in app.selectbox(key="toolkit_entry").options[0]
+    assert "JVASP-1" in app.selectbox(key="toolkit_result_entry").options[0]
     assert app.dataframe[0].value["h k l" if "h k l" in app.dataframe[0].value else "hkl"][1] == "2 0 0"
 
 
@@ -188,7 +171,7 @@ def test_every_tool_opens(database, monkeypatch, text):
         # Two layers of a/2 at a time: four layers give 8.5 angstrom, six give 14.1.
         assert app.dataframe[0].value["Atoms"].tolist() == [12]
         assert [app.number_input(key=f"toolkit_{axis}").value for axis in "hkl"] == [1, 0, 0]
-        app.toggle[0].set_value(True).run()
+        app.toggle(key="slabs_package").set_value(True).run()
         assert not app.exception
 
 
@@ -196,7 +179,7 @@ def test_nothing_found_is_said(database, monkeypatch):
     app = _command(monkeypatch, "XRD of NaCl")
     assert not app.exception and any("No structure" in item.value for item in app.info)
     app = _command(monkeypatch, "xrd of salt")
-    assert "capital letters" in app.error[0].value
+    assert "capital letters" in app.chat_message[1].markdown[0].value
 
 
 def test_poscar_of_a_defect_can_be_read_again():

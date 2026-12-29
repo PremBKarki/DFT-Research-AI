@@ -1,11 +1,10 @@
-"""Build and examine crystals: X-ray pattern, atomic distances, point defects, surfaces, inputs.
+"""Build and examine crystals: X-ray pattern, distances, defects, surfaces, interfaces, inputs.
 
 pymatgen is imported inside the functions because loading it takes a few seconds.
 """
 
 import json
 import math
-import re
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -13,25 +12,8 @@ from pathlib import Path
 import numpy as np
 
 from tools import vasp_inputs
-from tools.materials_database import Material, reduced_formula
+from tools.materials_database import Material
 from tools.structure_analyzer import StructureError, layer, to_poscar, transform
-
-DATABASE = "Database values"
-XRD = "X-ray diffraction"
-RDF = "Atomic distances (RDF)"
-DEFECT = "Vacancy or substitution"
-SURFACE = "Surface slab"
-INPUTS = "VASP inputs"
-TOOLS = (DATABASE, XRD, RDF, DEFECT, SURFACE, INPUTS)
-
-# The first tool with a matching word is chosen, so "inputs for a vacancy" builds the vacancy.
-_WORDS = (
-    (XRD, r"xrd|x-?rays?|diffraction|diffractogram"),
-    (RDF, r"rdf|radial|distances?|neighbou?rs?"),
-    (DEFECT, r"vacanc(?:y|ies)|defects?|dop(?:e|ed|ing|ant)|substitut\w*|replace"),
-    (SURFACE, r"surfaces?|slabs?|facets?"),
-    (INPUTS, r"inputs?|incar|kpoints|poscar|vasp|relax\w*"),
-)
 
 # Wavelengths in angstrom; K-alpha is the average of K-alpha 1 and 2, weighted 2 : 1.
 RADIATION = {
@@ -57,28 +39,6 @@ class Cell:
     name: str
     structure: object
     facts: dict[str, object]
-
-
-def read_command(text: str) -> tuple[str, str, tuple[int, int, int] | None]:
-    """Find the tool, the formula and the surface in e.g. "surface of Cu (111)"."""
-    tool = next(
-        (tool for tool, words in _WORDS if re.search(rf"\b(?:{words})\b", text, re.IGNORECASE)),
-        DATABASE,
-    )
-    surface = re.search(r"\((-?\d)[ ,]*(-?\d)[ ,]*(-?\d)\)", text)
-    if surface:
-        text = text.replace(surface[0], " ")
-    formulas = []
-    for word in text.split():
-        try:
-            formulas.append((word.strip(".,;:?!"), reduced_formula(word.strip(".,;:?!"))))
-        except ValueError:
-            continue
-    if not formulas:
-        raise ValueError("Write a formula with capital letters, for example: XRD of NaCl.")
-    # The last one, because a sentence can start with "I" or "In", which are also elements.
-    plane = tuple(int(number) for number in surface.groups()) if surface else None
-    return tool, formulas[-1][0], plane
 
 
 def build(material: Material):
@@ -238,6 +198,19 @@ def point_defects(structure, element: str, replacement: str | None = None,
     return cells
 
 
+def likely_site(elements: list[str], new: str) -> str:
+    """Return the element that is most like the new one in electronegativity (Pauling), else the first.
+
+    This is only a start for the user: N goes to O in TiO2, and Sc to Ti in TiN.
+    """
+    from pymatgen.core import Element
+
+    if not Element.is_valid_symbol(new) or math.isnan(Element(new).X):
+        return elements[0]
+    known = [element for element in elements if not math.isnan(Element(element).X)]
+    return min(known, key=lambda element: abs(Element(element).X - Element(new).X), default=elements[0])
+
+
 def slabs(structure, plane: tuple[int, int, int], thickness: float = 10.0,
           vacuum: float = 15.0) -> list[Cell]:
     """Cut slabs along a plane of the conventional cell, one for each possible termination.
@@ -278,6 +251,53 @@ def slabs(structure, plane: tuple[int, int, int], thickness: float = 10.0,
         }))
     if not cells:
         raise StructureError("No slab was found for this plane. Try a larger thickness.")
+    return cells
+
+
+def interfaces(film, substrate, film_plane: tuple[int, int, int], substrate_plane: tuple[int, int, int],
+               misfit: float = 5.0, gap: float = 2.5, thickness: float = 8.0, vacuum: float = 15.0,
+               max_area: float = 200.0) -> list[Cell]:
+    """Put a strained film on a substrate, one cell for each pair of terminations.
+
+    The smallest common cell with at most `misfit` percent difference in length is used (method of
+    Zur and McGill, J. Appl. Phys. 55, 378 (1984), as implemented in pymatgen). Lengths in angstrom.
+    """
+    from pymatgen.analysis.interfaces.coherent_interfaces import CoherentInterfaceBuilder
+    from pymatgen.analysis.interfaces.zsl import ZSLGenerator
+
+    if not any(film_plane) or not any(substrate_plane):
+        raise ValueError("At least one index of each plane must differ from zero.")
+    if any(layer(structure)[1] is not None for structure in (film, substrate)):
+        raise StructureError("One of the cells contains vacuum. Choose two bulk crystals.")
+    limit = misfit / 100
+    builder = CoherentInterfaceBuilder(
+        transform(substrate, "conventional"), transform(film, "conventional"), film_plane, substrate_plane,
+        zslgen=ZSLGenerator(max_area=max_area, max_length_tol=limit, max_area_ratio_tol=(1 + limit) ** 2 - 1),
+    )
+    if not builder.zsl_matches:
+        raise StructureError(
+            f"No common cell up to {max_area:.0f} Å² was found with a misfit of at most {misfit:g} %. "
+            "Allow a larger area or misfit, or choose other planes.")
+    cells = []
+    for number, termination in enumerate(builder.terminations, 1):
+        cell = next(builder.get_interfaces(termination, gap, vacuum, thickness, thickness, in_layers=False))
+        if len(cell) > MAX_ATOMS:
+            raise StructureError(f"The interface would have {len(cell)} atoms, more than {MAX_ATOMS}. "
+                                 "Choose thinner slabs or a smaller area.")
+        # The builder gives the Green-Lagrange strain E; the change in length is sqrt(1 + 2 E) - 1.
+        strain = np.linalg.eigvalsh(np.array(cell.interface_properties["strain"], float)[:2, :2])
+        lengths = 100 * (np.sqrt(1 + 2 * strain) - 1)
+        a, b = cell.lattice.matrix[:2]
+        film_side, substrate_side = (name.split("_")[0] for name in termination)
+        cells.append(Cell(f"interface_{number}", cell, {
+            "Film side": film_side,
+            "Substrate side": substrate_side,
+            "Atoms": len(cell),
+            "Film atoms": len(cell.film_indices),
+            "Area (Å²)": float(np.linalg.norm(np.cross(a, b))),
+            "Smallest film strain (%)": float(lengths[0]),
+            "Largest film strain (%)": float(lengths[1]),
+        }))
     return cells
 
 

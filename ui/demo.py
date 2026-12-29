@@ -24,6 +24,8 @@ NOTICE = f"""\
   advertising. Streamlit collects its own usage data:
   [privacy notice](https://streamlit.io/privacy-policy).
 - Search words are sent to the literature and materials services named on the search pages.
+- The microphone in Materials Toolkit is used only after you press it. This app receives the recognised text,
+  not the sound. Your browser can send the sound to its own service (Google, Microsoft or Apple).
 - Free, for research and teaching, **without any warranty**. Check every result against the original
   program before you publish it.
 - Author: {AUTHOR}. [Source code]({SOURCE}) under the MIT licence. Questions, problems and privacy requests:

@@ -1,20 +1,29 @@
-"""One place to get a crystal and work with it: diffraction, distances, defects, surfaces, inputs."""
+"""One place to get a crystal and work with it, by voice, by a written command or by hand."""
 
 import re
 from dataclasses import asdict
 
+import numpy as np
 import streamlit as st
 
-from tools import job_setup, materials_database
+from core.config import get_settings
+from tools import commands, job_setup, literature_search, materials_database, materials_search, units, xrd_match
 from tools import materials_toolkit as toolkit
 from tools.structure_analyzer import (
-    StructureError, layer, read_structure, summarize, to_cif, to_poscar,
+    StructureError, layer, read_structure, summarize, to_cif, to_poscar, transform,
 )
 from tools.vasp_inputs import KINDS
-from ui import plots
+from tools.web import ServiceError
+from ui import plots, voice
 from ui.components import ask_agent, escape, pick_structure
 
-EXAMPLES = "Examples: XRD of NaCl · surface of Cu (111) · vacancy in TiO2 · VASP inputs for ScN"
+EXAMPLES = (
+    "XRD of sodium chloride", "surface of copper 111", "oxygen vacancy in TiO2",
+    "interface of GaN and AlN", "stiffest material with Si and O",
+    "materials with Ga and N and band gap above 1", "phase diagram of nickel and aluminum",
+    "2x2x2 supercell of silicon", "papers about ScN monolayers", "convert 5 eV to kJ/mol",
+)
+_HISTORY = 10
 
 # Pages of this app for each kind of work.
 MORE = {
@@ -29,77 +38,167 @@ MORE = {
 
 def render() -> None:
     st.title("Materials Toolkit")
-    st.write("Write what you need. The app finds the crystal in three databases and opens the tool.")
+    st.write("Say or write what you need. The app finds the crystal, opens the tool and tells you the result.")
+    speaker = st.container()
     with st.form("toolkit_command"):
         command = st.text_input("What do you need?", placeholder="e.g. XRD of NaCl")
-        st.caption(EXAMPLES)
         submitted = st.form_submit_button("Go", type="primary")
-    if submitted:
+    with st.expander("Examples and voice"):
+        st.markdown("\n".join(f"- {example}" for example in EXAMPLES))
+        st.caption("Commands are found by fixed words, not by an AI. Spell a formula that is not recognised, "
+                   "for example \"S C 2 C\", or use the name of the compound. " + voice.PRIVACY)
+    heard = st.session_state.pop("toolkit_heard", "")
+    if heard:
+        _run(heard, spoken=True)
+    elif submitted:
         _run(command)
-    source = st.radio("Crystal from", ["Databases", "Upload"], horizontal=True, key="toolkit_source")
-    picked = _from_database() if source == "Databases" else pick_structure("toolkit_file")
-    # The tool stays on the page without a crystal, so that a command can choose it.
-    tool = st.segmented_control(
-        "Tool", toolkit.TOOLS, key="toolkit_tool", default=None if "toolkit_tool" in st.session_state
-        else toolkit.DATABASE,
-    )
-    if picked is not None and tool:
-        name, structure = picked
-        try:
-            facts = _TOOLS[tool](structure)
-        except (StructureError, ValueError) as error:
-            st.error(str(error))
-        else:
-            if facts:
-                ask_agent("structure_agent", {"crystal": name, "tool": tool,
-                                              "summary": asdict(summarize(structure)), **facts},
-                          "What should I notice in this result?")
-    elif picked is None:
-        st.info("Search for a formula above, or upload a structure file.")
+
+    reply = st.container()
+    # Tools stay on the page without a crystal, so that a command can choose one.
+    st.session_state.setdefault("toolkit_tool", commands.DATABASE)
+    tool = st.pills("Tool", commands.TOOLS, key="toolkit_tool")
+    if tool in commands.FREE_TOOLS:
+        answer = _show(lambda: _FREE[tool]())
+    else:
+        answer = _crystal(tool)
+    _answer(speaker, reply, answer)
     _more()
 
 
-def _run(command: str) -> None:
-    """Search the crystal and choose the tool that the command names."""
+def _crystal(tool: str | None) -> str:
+    source = st.radio("Crystal from", ["Databases", "Upload"], horizontal=True, key="toolkit_source")
+    picked = _from_database() if source == "Databases" else pick_structure("toolkit_file")
+    if picked is None:
+        st.info("Search for a formula above, or upload a structure file.")
+        return ""
+    if not tool:
+        return ""
+    name, structure = picked
+    facts = _show(lambda: _TOOLS[tool](structure))
+    if not facts:
+        return ""
+    answer = facts.pop("answer", "")
+    if answer:  # the crystal is always named, so that a wrong one is noticed
+        formula = structure.composition.reduced_formula
+        answer = f"{name if source == 'Databases' else f'{formula}, {name}'}: {answer}"
+    if facts:
+        ask_agent("structure_agent", {"crystal": name, "tool": tool,
+                                      "summary": asdict(summarize(structure)), **facts},
+                  "What should I notice in this result?")
+    return answer
+
+
+def _show(action):
+    """Run a tool and explain its problems."""
     try:
-        tool, formula, plane = toolkit.read_command(command)
-        with st.spinner(f"Searching {formula} in three databases..."):
-            result = materials_database.search(formula)
-    except ValueError as error:
-        st.error(str(error))
-        return
-    st.session_state["toolkit_result"] = (formula, result)
-    st.session_state["toolkit_source"] = "Databases"
-    st.session_state["toolkit_tool"] = tool
-    st.session_state.pop("toolkit_entry", None)
-    if plane:
-        for axis, value in zip("hkl", plane, strict=True):
-            st.session_state[f"toolkit_{axis}"] = value
-
-
-def _from_database():
-    if "toolkit_result" not in st.session_state:
+        return action()
+    except (StructureError, ServiceError, ValueError) as error:
+        st.error(escape(str(error)))
         return None
-    formula, result = st.session_state["toolkit_result"]
-    for problem in result.problems:
-        st.warning(problem)
+
+
+def _answer(speaker, reply, answer: str | None) -> None:
+    """Show the answer to the last command, and read it aloud if the user wants that."""
+    new = st.session_state.pop("toolkit_new", None)
+    problem = st.session_state.get("toolkit_problem", "")
+    say = problem or answer or ""
+    history = st.session_state.setdefault("toolkit_history", [])
+    if new:
+        say = say or "There is no result. Please look at the messages on the page."
+        history.insert(0, (new, say))
+        del history[_HISTORY:]
+        st.session_state["toolkit_turn"] = st.session_state.get("toolkit_turn", 0) + 1
+    with reply:
+        if history:
+            st.chat_message("user").write(escape(history[0][0]))
+        if say:
+            st.chat_message("assistant").write(escape(say))
+        if len(history) > 1:
+            with st.expander("Earlier commands"):
+                for command, result in history[1:]:
+                    st.markdown(f"**{escape(command)}**  \n{escape(result)}")
+    with speaker, st.container(horizontal=True, vertical_alignment="center"):
+        aloud = st.toggle("Read answers aloud", key="toolkit_aloud")
+        voice.bar("toolkit_voice", say, st.session_state.get("toolkit_turn", 0), aloud, _on_heard)
+
+
+def _on_heard() -> None:
+    st.session_state["toolkit_heard"] = voice.heard("toolkit_voice")
+
+
+def _run(text: str, spoken: bool = False) -> None:
+    """Read the command, search its crystals and fill in the settings of the tool."""
+    st.session_state["toolkit_new"] = text or "(empty)"
+    st.session_state["toolkit_problem"] = ""
+    try:
+        command = commands.read(text, spoken)
+        if command.formulas:
+            with st.spinner(f"Searching {' and '.join(command.formulas)} in three databases..."):
+                for formula, key in zip(command.formulas, ("toolkit_result", "toolkit_second"), strict=False):
+                    st.session_state[key] = (formula, materials_database.search(formula))
+                    st.session_state.pop(f"{key}_entry", None)
+    except ValueError as error:
+        st.session_state["toolkit_problem"] = str(error)
+        return
+    state = st.session_state
+    state["toolkit_tool"] = command.tool
+    if command.formulas:
+        state["toolkit_source"] = "Databases"
+    # Without a plane in the command, the usual one is set, not the one of the command before.
+    places = {commands.SURFACE: [("toolkit", (1, 1, 1))],
+              commands.INTERFACE: [("toolkit_film", (0, 0, 1)), ("toolkit_substrate", (0, 0, 1))]}
+    for number, (name, usual) in enumerate(places.get(command.tool, [])):
+        plane = command.planes[number] if number < len(command.planes) else usual
+        for axis, value in zip("hkl", plane, strict=True):
+            state[f"{name}_{axis}"] = value
+    if command.tool == commands.DEFECT:
+        state["toolkit_element"], state["toolkit_replacement"] = command.element, command.replacement or ""
+        state["toolkit_guessed"] = None
+    if command.tool == commands.VIEW:
+        state["toolkit_repeats"] = command.repeats
+    if command.tool == commands.FIND:
+        state["find_elements"] = " ".join(command.elements)
+        state["find_quantity"] = command.quantity
+        state["find_low"], state["find_high"] = command.low, command.high
+        state["find_order"] = "Highest first" if command.highest_first else "Lowest first"
+        state["find_go"] = True
+    if command.tool == commands.HULL:
+        state["hull_elements"], state["hull_go"] = " ".join(command.elements), True
+    if command.tool == commands.PAPERS:
+        state["papers_topic"], state["papers_go"] = command.text, True
+    if command.tool == commands.UNITS:
+        state["units_value"] = command.value
+        state["units_from"], state["units_to"] = command.units
+
+
+def _entries(result) -> list:
     # Within one source, the most stable entry comes first. Energies of sources are not compared.
     entries = sorted(
         (entry for entry in result.materials if entry.cell),
         key=lambda e: e.hull_distance if e.hull_distance is not None else float("inf"),
     )
     entries.sort(key=lambda e: list(materials_database._SOURCES).index(e.source))
-    entries = list({(e.source, e.entry): e for e in reversed(entries)}.values())[::-1]
+    return list({(e.source, e.entry): e for e in reversed(entries)}.values())[::-1]
+
+
+def _from_database(key: str = "toolkit_result", label: str = "Entry"):
+    if key not in st.session_state:
+        return None
+    formula, result = st.session_state[key]
+    for problem in result.problems:
+        st.warning(problem)
+    entries = _entries(result)
     if not entries:
         st.info(f"No structure of {formula} was found in the databases that answered.")
         return None
-    entry = st.selectbox("Entry", entries, format_func=_label, key="toolkit_entry")
+    entry = st.selectbox(label, entries, format_func=_label, key=f"{key}_entry")
     st.caption(
         f"[Open the entry]({entry.url}). Calculated structure at 0 K, so lattice constants differ "
         "a little from experiment. Choose the phase you study; the first entry is not always it."
     )
     try:
-        return f"{formula}, {entry.source} {entry.entry}", toolkit.build(entry)
+        structure = toolkit.build(entry)
+        return f"{structure.composition.reduced_formula}, {entry.source} {entry.entry}", structure
     except StructureError as error:
         st.error(str(error))
         return None
@@ -148,7 +247,32 @@ def _database(structure) -> dict | None:
                    "underestimate band gaps. Materials Project and OQMD: CC BY 4.0 (entries from "
                    "GNoME: non-commercial use only); JARVIS-DFT: NIST. Cite the source of a value.")
     _downloads("crystal", {s.formula: structure})
-    return {}
+    answer = (f"{s.formula} is {s.crystal_system}, space group {s.space_group}, with {s.atoms} atoms in the cell. "
+              f"The lattice constants are {s.a:.3f}, {s.b:.3f} and {s.c:.3f} angstrom.")
+    entry = st.session_state.get("toolkit_result_entry")
+    if st.session_state["toolkit_source"] == "Databases" and entry and entry.band_gap is not None:
+        answer += f" The calculated band gap is {entry.band_gap:.2f} electron volts, which is usually too small."
+    return {"answer": answer}
+
+
+def _view(structure) -> dict | None:
+    wanted = st.session_state.pop("toolkit_repeats", None)
+    if wanted:
+        for axis, value in zip("abc", wanted, strict=True):
+            st.session_state[f"view_{axis}"] = value
+    cell = st.segmented_control("Cell", ["original", "primitive", "conventional"], default="original",
+                                key="view_cell") or "original"
+    columns = st.columns(3)
+    for axis in "abc":
+        st.session_state.setdefault(f"view_{axis}", 1)
+    repeats = tuple(int(column.number_input(f"Repeat along {axis}", 1, 10, key=f"view_{axis}"))
+                    for column, axis in zip(columns, "abc", strict=True))
+    built = transform(transform(structure, cell), "supercell", repeats)
+    formula = structure.composition.reduced_formula
+    _downloads("view", {f"{formula}_{'x'.join(map(str, repeats))}": built}, drawn=True)
+    a, b, c = built.lattice.abc
+    return {"answer": f"This cell of {formula} has {len(built)} atoms. It measures {a:.2f} by {b:.2f} by "
+                      f"{c:.2f} angstrom."}
 
 
 def _xrd(structure) -> dict | None:
@@ -179,7 +303,10 @@ def _xrd(structure) -> dict | None:
         "Compare angles first; measured intensities can differ clearly. A calculated lattice "
         "constant shifts all peaks. Indices belong to the conventional cell."
     )
-    return {"radiation": radiation, "strongest_peaks": sorted(
+    strongest = max(peaks, key=lambda p: p.intensity)
+    return {"answer": f"The pattern has {len(peaks)} peaks between {first} and {last} degrees. The strongest is "
+                      f"{' '.join(map(str, strongest.hkl))} at {strongest.angle:.2f} degrees for {radiation}.",
+            "radiation": radiation, "strongest_peaks": sorted(
         rows, key=lambda row: -row["intensity"])[:15], "units": "degrees, angstrom, percent"}
 
 
@@ -194,15 +321,22 @@ def _rdf(structure) -> dict | None:
     st.dataframe(rows, hide_index=True)
     st.caption("Mean over all atoms, at rest. In a perfect crystal the peaks are sharp, so their "
                "height depends on the shell thickness. The number of atoms does not.")
-    return {"shells": rows[:15], "units": "distance angstrom, centre of each shell"}
+    answer = (f"The nearest atoms are about {rows[0]['Distance (Å)']:.2f} angstrom apart. On average, an atom has "
+              f"{rows[0]['Atoms closer than the shell end']:g} neighbours in this first shell." if rows
+              else f"There are no atoms within {cutoff:g} angstrom.")
+    return {"answer": answer, "shells": rows[:15], "units": "distance angstrom, centre of each shell"}
 
 
 def _defect(structure) -> dict | None:
     elements = [element.symbol for element in structure.composition.elements]
     left, right = st.columns(2)
-    element = left.selectbox("Atom to change", elements)
+    if st.session_state.get("toolkit_element") not in elements:
+        guess = toolkit.likely_site(elements, st.session_state.get("toolkit_replacement", ""))
+        st.session_state["toolkit_element"] = st.session_state["toolkit_guessed"] = guess
+    element = left.selectbox("Atom to change", elements, key="toolkit_element")
     replacement = right.text_input(
-        "Replace with (leave empty for a vacancy)", max_chars=2, placeholder="e.g. N"
+        "Replace with (leave empty for a vacancy)", max_chars=2, placeholder="e.g. N",
+        key="toolkit_replacement",
     ).strip() or None
     columns = st.columns(3)
     repeats = tuple(
@@ -216,15 +350,17 @@ def _defect(structure) -> dict | None:
     st.caption("One defect for each kind of site. Magnetic order is not considered, although it can "
                "make equal sites different.")
     _downloads("defects", {cell.name: cell.structure for cell in cells})
-    return {"defects": [{"name": cell.name, **cell.facts} for cell in cells], "repeats": repeats}
+    kinds = "one kind of site" if len(cells) == 1 else f"{len(cells)} kinds of sites"
+    what = f"{element} replaced by {replacement}" if replacement else f"{element} vacancy"
+    if len(elements) > 1 and st.session_state.get("toolkit_guessed") == element:
+        what += f" (you did not name the atom to change, so I chose {element})"
+    return {"answer": f"{what}: there is {kinds}. The cell has {len(cells[0].structure)} atoms after the change. "
+                      "It is not relaxed.",
+            "defects": [{"name": cell.name, **cell.facts} for cell in cells], "repeats": repeats}
 
 
 def _surface(structure) -> dict | None:
-    columns = st.columns(3)
-    for axis in "hkl":  # a command can set these before the fields exist
-        st.session_state.setdefault(f"toolkit_{axis}", 1)
-    plane = tuple(int(column.number_input(axis, -9, 9, key=f"toolkit_{axis}"))
-                  for column, axis in zip(columns, "hkl", strict=True))
+    plane = _plane("toolkit", (1, 1, 1))
     left, right = st.columns(2)
     thickness = left.number_input("Smallest thickness (Å)", 3.0, 40.0, 10.0, 1.0)
     vacuum = right.number_input("Smallest vacuum (Å)", 10.0, 40.0, 15.0, 1.0)
@@ -240,7 +376,218 @@ def _surface(structure) -> dict | None:
                "conventional cell. The surfaces are cut from the bulk without "
                "reconstruction. Test the energy with more layers.")
     _downloads("slabs", {cell.name: cell.structure for cell in cells})
-    return {"plane": plane, "slabs": [cell.facts for cell in cells]}
+    count = "one slab" if len(cells) == 1 else f"{len(cells)} slabs with different surfaces"
+    return {"answer": f"I cut {count} of {structure.composition.reduced_formula} along the plane "
+                      f"{' '.join(map(str, plane))}. The first has "
+                      f"{cells[0].facts['Atoms']} atoms and is {cells[0].facts['Thickness (Å)']:.1f} angstrom thick. "
+                      "It is not relaxed.",
+            "plane": plane, "slabs": [cell.facts for cell in cells]}
+
+
+def _plane(key: str, start: tuple[int, int, int], label: str = "") -> tuple[int, int, int]:
+    columns = st.columns(3)
+    for axis, value in zip("hkl", start, strict=True):  # a command can set these before the fields exist
+        st.session_state.setdefault(f"{key}_{axis}", value)
+    return tuple(int(column.number_input(f"{label}{axis}", -9, 9, key=f"{key}_{axis}"))
+                 for column, axis in zip(columns, "hkl", strict=True))
+
+
+def _interface(film) -> dict | None:
+    st.caption("The crystal above is the film. It is strained to fit on the substrate.")
+    with st.form("toolkit_substrate_search", border=False):
+        formula = st.text_input("Formula of the substrate", placeholder="e.g. AlN")
+        if st.form_submit_button("Search the substrate"):
+            st.session_state["toolkit_second"] = (formula, materials_database.search(formula))
+            st.session_state.pop("toolkit_second_entry", None)
+    picked = _from_database("toolkit_second", "Substrate")
+    if picked is None:
+        return None
+    film_plane = _plane("toolkit_film", (0, 0, 1), "Film ")
+    substrate_plane = _plane("toolkit_substrate", (0, 0, 1), "Substrate ")
+    first, second, third, fourth = st.columns(4)
+    misfit = first.number_input("Largest misfit (%)", 0.5, 10.0, 5.0, 0.5)
+    area = second.number_input("Largest area (Å²)", 20, 400, 200, 20)
+    thickness = third.number_input("Thickness of each (Å)", 3.0, 30.0, 8.0, 1.0)
+    gap = fourth.number_input("Distance between them (Å)", 1.0, 5.0, 2.5, 0.1)
+    with st.spinner("Searching a common cell..."):
+        cells = toolkit.interfaces(film, picked[1], film_plane, substrate_plane, misfit, gap, thickness,
+                                   max_area=float(area))
+    number = st.column_config.NumberColumn
+    st.dataframe([cell.facts for cell in cells], hide_index=True, column_config={
+        name: number(name, format="%.2f")
+        for name in ("Area (Å²)", "Smallest film strain (%)", "Largest film strain (%)")})
+    st.caption("Smallest common cell, by the method of Zur and McGill. The distance and the sideways position are "
+               "only a start: test several and relax the atoms. Slabs cut from polar crystals need extra care.")
+    _downloads("interface", {cell.name: cell.structure for cell in cells})
+    facts = cells[0].facts
+    strain = max(abs(facts["Smallest film strain (%)"]), abs(facts["Largest film strain (%)"]))
+    return {"answer": f"This film, plane {' '.join(map(str, film_plane))}, is on {picked[0]}, plane "
+                      f"{' '.join(map(str, substrate_plane))}. The smallest common cell has "
+                      f"{facts['Atoms']} atoms, and the film is strained by {strain:.1f} percent. Ways to combine the surfaces: {len(cells)}. "
+                      "Nothing is relaxed.",
+            "substrate": picked[0], "film_plane": film_plane, "substrate_plane": substrate_plane,
+            "interfaces": [cell.facts for cell in cells]}
+
+
+def _match(structure) -> dict | None:
+    upload = st.file_uploader("Measured pattern: two columns, 2θ and intensity", type=["xy", "txt", "csv", "dat"],
+                              key="match_file")
+    left, right = st.columns(2)
+    radiation = left.selectbox("Radiation", toolkit.RADIATION, key="match_radiation")
+    width = right.number_input("Peak width (°)", 0.05, 2.0, 0.3, 0.05, key="match_width")
+    if upload is None:
+        st.info("Upload your measured pattern. All entries of the formula are compared with it.")
+        return {"answer": "Please upload your measured pattern. I will compare it with all entries of the formula."}
+    x, y = xrd_match.remove_background(
+        *xrd_match.read_pattern(upload.getvalue().decode("utf-8", errors="replace")))
+    candidates = {structure.composition.reduced_formula: structure}
+    if st.session_state["toolkit_source"] == "Databases":
+        candidates = {}
+        for entry in _entries(st.session_state["toolkit_result"][1]):
+            try:
+                candidates[f"{entry.source} {entry.entry}, {entry.space_group or 'unknown space group'}"] = (
+                    toolkit.build(entry))
+            except StructureError:
+                continue
+    with st.spinner("Comparing..."):
+        found, left_out = xrd_match.match(x, y, candidates, toolkit.RADIATION[radiation], width)
+    if not found:
+        st.info("No crystal could be compared with this pattern.")
+        return {"answer": "No crystal could be compared with this pattern."}
+    best = found[0]
+    plots.show(plots.Plot("2θ (°)", "Intensity (%)", [
+        plots.Line("Measured, without background", x, y), plots.Line(best.name, best.x, best.y, color=1)]), "match")
+    number = st.column_config.NumberColumn
+    rows = [{"Crystal": m.name, "Similarity": m.similarity, "Change of lattice constants (%)": 100 * (m.scale - 1)}
+            for m in found]
+    st.dataframe(rows, hide_index=True, column_config={
+        "Similarity": number(format="%.3f"), "Change of lattice constants (%)": number(format="%+.2f")})
+    for name, reason in left_out.items():
+        st.caption(f"Not compared: {name}. {reason}")
+    st.caption("Similarity is 1 for equal patterns. It compares whole patterns, with the same change of all lattice "
+               "constants (up to 3 %). It is a first look, not a Rietveld refinement: preferred orientation, "
+               "mixtures and other formulas can mislead it. Entries with nearly equal values cannot be told apart.")
+    return {"answer": f"The best match is {best.name}, with a similarity of {best.similarity:.2f} out of 1. "
+                      "This is a first look, not a proof.", "radiation": radiation, "matches": rows[:15]}
+
+
+def _find() -> str | None:
+    with st.form("find_form"):
+        left, right = st.columns(2)
+        elements = left.text_input("Elements", key="find_elements", placeholder="e.g. Ga N")
+        quantity = right.selectbox("Property", commands.PROPERTIES, key="find_quantity",
+                                   index=None if "find_quantity" in st.session_state else
+                                   commands.PROPERTIES.index(commands.BAND_GAP))
+        low = left.number_input("At least", value=None, key="find_low")
+        high = right.number_input("At most", value=None, key="find_high")
+        order = left.radio("Order", ["Highest first", "Lowest first"], horizontal=True, key="find_order")
+        only = right.checkbox("Only these elements", key="find_only")
+        go = st.form_submit_button("Find")
+    if go or st.session_state.pop("find_go", False):
+        with st.spinner("Reading JARVIS-DFT..."):
+            result = materials_search.find(tuple(re.findall(r"[A-Za-z]+", elements)), quantity, low, high,
+                                           order == "Highest first", only)
+        st.session_state["find_result"] = (quantity, order, result)
+    if "find_result" not in st.session_state:
+        return None
+    quantity, order, result = st.session_state["find_result"]
+    number = st.column_config.NumberColumn
+    st.dataframe([vars(m) for m in result.materials], hide_index=True, column_config={
+        "formula": "Formula", "entry": "Entry", "kind": "Type", "space_group": "Space group",
+        "url": st.column_config.LinkColumn("Page", display_text="Open"), "value": number(quantity, format="%.3f"),
+        "hull_distance": number("Hull distance (eV/atom)", format="%.3f")})
+    st.caption(f"JARVIS-DFT (NIST), OptB88vdW. {result.read} entries were read; {result.without_value} of them have no "
+               "value for this property and are not shown. Entries far above the hull may not exist. Band gaps of "
+               "this functional are usually too small.")
+    if result.total and result.total > materials_search.PAGES * 20:
+        st.warning(f"The database has {result.total} entries with these elements, and only the first "
+                   f"{materials_search.PAGES * 20} were read. The best one may be missing. Add an element or choose "
+                   "\"Only these elements\".")
+    if not result.materials:
+        return f"None of the {result.read} entries that I read fits."
+    best = result.materials[0]
+    count = "1 entry" if len(result.materials) == 1 else f"{len(result.materials)} entries"
+    return (f"I found {count}. The {order.split()[0].lower()} is {best.formula}, "
+            f"{quantity.split(' (')[0].lower()} {best.value:.3g} {quantity.split('(')[1].rstrip(')')}, "
+            f"entry {best.entry}.")
+
+
+def _hull() -> str | None:
+    with st.form("hull_form"):
+        elements = st.text_input("Two elements", key="hull_elements", placeholder="e.g. Ni Al")
+        go = st.form_submit_button("Show")
+    if go or st.session_state.pop("hull_go", False):
+        pair = tuple(re.findall(r"[A-Za-z]+", elements))
+        if len(pair) != 2:
+            raise ValueError("Enter two elements, for example Ni Al.")
+        with st.spinner("Reading Materials Project..."):
+            st.session_state["hull_result"] = (pair, *materials_search.phases(*pair))
+    if "hull_result" not in st.session_state:
+        return None
+    (first, second), method, found = st.session_state["hull_result"]
+    if not found:
+        st.info(f"Materials Project has no compound of only {first} and {second}.")
+        return f"Materials Project has no compound of only {first} and {second}."
+    stable = [p for p in found if p.hull_distance < 1e-6]
+    others = [p for p in found if p.hull_distance >= 1e-6]
+    corners = np.array(materials_search.hull_line(found))
+    lines = [plots.Line("Hull", corners[:, 0], corners[:, 1])]
+    for name, group, color, symbol in (("On the hull", stable, 0, 0), ("Above the hull", others, 1, 2)):
+        if group:
+            lines.append(plots.Line(name, np.array([p.fraction for p in group]),
+                                    np.array([p.formation_energy for p in group]), color=color, marks="markers",
+                                    labels=[f"{p.formula} ({p.entry})" for p in group], symbol=symbol))
+    plots.show(plots.Plot(f"Fraction of {second}", "Formation energy (eV/atom)", lines, x_range=(-0.02, 1.02),
+                          zero_y=True), "hull")
+    number = st.column_config.NumberColumn
+    st.dataframe([vars(p) for p in found], hide_index=True, column_config={
+        "formula": "Formula", "entry": "Entry", "url": st.column_config.LinkColumn("Page", display_text="Open"),
+        "fraction": number(f"Fraction of {second}", format="%.3f"),
+        "formation_energy": number("Formation energy (eV/atom)", format="%.3f"),
+        "hull_distance": number("Hull distance (eV/atom)", format="%.3f")})
+    st.caption(f"Materials Project (CC BY 4.0), {method}, at 0 K and without pressure. Compounds on the hull are stable "
+               "against all others in this database. A compound that nobody calculated is missing.")
+    names = ", ".join(dict.fromkeys(p.formula for p in stable))
+    return (f"{len(found)} compounds of {first} and {second} are known there. Stable at zero kelvin: {names}." if stable
+            else f"None of the {len(found)} compounds of {first} and {second} is stable at zero kelvin.")
+
+
+def _papers() -> str | None:
+    with st.form("papers_form"):
+        topic = st.text_input("Topic", key="papers_topic", placeholder="e.g. ScN monolayers")
+        go = st.form_submit_button("Search papers")
+    if (go or st.session_state.pop("papers_go", False)) and topic.strip():
+        with st.spinner("Searching papers..."):
+            st.session_state["papers_result"] = literature_search.search(topic.strip(), get_settings().openalex_api_key)
+    if "papers_result" not in st.session_state:
+        return None
+    service, papers = st.session_state["papers_result"]
+    if not papers:
+        return f"{service} found no papers."
+    st.dataframe(
+        [{"Title": ("RETRACTED: " if p.retracted else "") + p.title, "Year": p.year, "Journal": p.venue,
+          "Citations": p.citations, "Page": p.url} for p in papers],
+        hide_index=True, column_config={"Page": st.column_config.LinkColumn(display_text="Open"),
+                                        "Year": st.column_config.NumberColumn(format="%d")})
+    st.caption(f"From {service}. Use Literature Search to save papers and to search more services.")
+    first = papers[0]
+    return (f"{service} returned {len(papers)} papers. The first is: {first.title}"
+            + (f", from {first.year}." if first.year else "."))
+
+
+def _units() -> str | None:
+    names = [unit for sizes in units.tables().values() for unit in sizes]
+    st.session_state.setdefault("units_value", 1.0)
+    st.session_state.setdefault("units_from", "eV")
+    st.session_state.setdefault("units_to", "kJ/mol")
+    left, middle, right = st.columns(3)
+    value = left.number_input("Value", format="%g", key="units_value")
+    first = middle.selectbox("From", names, key="units_from")
+    second = right.selectbox("To", names, key="units_to")
+    result = units.convert(value, first, second)
+    st.metric(f"{value:g} {first}", f"{result:.7g} {second}")
+    st.caption("Energies are per particle. K, cm⁻¹ and THz mean the energies kT, hc/λ and hν. Constants: CODATA.")
+    return f"{value:g} {first} is {result:.5g} {second}."
 
 
 def _inputs(structure) -> dict | None:
@@ -260,7 +607,7 @@ def _inputs(structure) -> dict | None:
     if len(uploads) > 50:
         st.warning("Only the first 50 files are used.")
     _package("inputs", structures)
-    return None
+    return {"answer": "The VASP inputs are ready to download. Please review every value and add your own POTCAR."}
 
 
 def _folder(name: str, used) -> str:
@@ -291,16 +638,22 @@ def _package(key: str, structures: dict) -> None:
                "a workflow with several steps, use VASP Workspace > Complete setup.")
 
 
-def _downloads(key: str, structures: dict) -> None:
+def _downloads(key: str, structures: dict, drawn: bool = False) -> None:
     name = st.selectbox("Structure", structures, key=f"{key}_name") if len(structures) > 1 else (
         next(iter(structures)))
     chosen = structures[name]
     if (gap := layer(chosen)[1]) is not None:
         st.caption(f"Vacuum along c: {gap:.1f} Å.")
+    if len(chosen) > toolkit.MAX_ATOMS:
+        st.caption(f"The 3D view is limited to {toolkit.MAX_ATOMS} atoms.")
+    elif drawn or st.toggle("3D view", key=f"{key}_draw"):
+        st.plotly_chart(plots.crystal(chosen), key=f"{key}_3d", width="stretch")
+        st.caption("One cell. Drag to turn it. Bonds are drawn by a rule for distances, only inside the cell and "
+                   "not between two metal atoms of a compound.")
     with st.container(horizontal=True):
         st.download_button("POSCAR", to_poscar(chosen), f"{name}.vasp", key=f"{key}_poscar")
         st.download_button("CIF", to_cif(chosen), f"{name}.cif", key=f"{key}_cif")
-    if key != "crystal" and st.toggle("VASP inputs for all of them", key=f"{key}_package"):
+    if key not in ("crystal", "view") and st.toggle("VASP inputs for all of them", key=f"{key}_package"):
         _package(key, {_folder(label, {}): cell for label, cell in structures.items()})
 
 
@@ -317,12 +670,16 @@ def _more() -> None:
         st.caption(
             "The idea of one toolkit for these tasks comes from "
             "[JARVIS-Tools](https://github.com/atomgptlab/jarvis-tools) (K. Choudhary et al., "
-            "npj Comput. Mater. 6, 173 (2020)). This page is separate work and contains none of its "
-            "code. Use JARVIS-Tools itself for machine learning, STM images, LAMMPS and Wannier models."
+            "npj Comput. Mater. 6, 173 (2020)) and [AtomGPT.org](https://atomgpt.org) "
+            "([AGAPI](https://github.com/atomgptlab/agapi)). This page is separate work, contains none of "
+            "their code and is not connected with them. Use their tools for predictions by machine learning "
+            "(ALIGNN, SlakoNet, DiffractGPT), microscope images, STM images, LAMMPS and Wannier models."
         )
 
 
 _TOOLS = {
-    toolkit.DATABASE: _database, toolkit.XRD: _xrd, toolkit.RDF: _rdf, toolkit.DEFECT: _defect,
-    toolkit.SURFACE: _surface, toolkit.INPUTS: _inputs,
+    commands.DATABASE: _database, commands.VIEW: _view, commands.XRD: _xrd, commands.MATCH: _match,
+    commands.RDF: _rdf, commands.DEFECT: _defect, commands.SURFACE: _surface,
+    commands.INTERFACE: _interface, commands.INPUTS: _inputs,
 }
+_FREE = {commands.FIND: _find, commands.HULL: _hull, commands.PAPERS: _papers, commands.UNITS: _units}

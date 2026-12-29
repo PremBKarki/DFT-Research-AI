@@ -167,3 +167,67 @@ def branches(x: np.ndarray, values: np.ndarray, breaks: list[int]) -> tuple:
             parts_x += [x[start:end], [np.nan]]
             parts_y += [band[start:end], [np.nan]]
     return np.concatenate(parts_x), np.concatenate(parts_y)
+
+
+def crystal(structure):
+    """Draw the atoms of one cell, its edges and the bonds inside it. Drag to turn it."""
+    import plotly.graph_objects as go
+    import plotly.io as pio
+    from pymatgen.core.molecule_structure_comparator import CovalentRadius
+
+    pio.json.config.default_engine = "json"  # see interactive()
+    dark = st.context.theme.type == "dark"
+    colors, guide = (DARK, "#9c9c9c") if dark else (LIGHT, "#666666")
+    matrix = structure.lattice.matrix
+    symbols = [site.specie.symbol for site in structure]
+    fractions = structure.frac_coords % 1.0
+    fractions[fractions > 1 - 1e-6] = 0.0
+    places = fractions @ matrix
+    figure = go.Figure()
+
+    corners = [(np.array(start), axis) for axis in range(3) for start in np.ndindex(2, 2, 2) if not start[axis]]
+    edges = [row for start, axis in corners
+             for row in (start @ matrix, (start + np.eye(3)[axis]) @ matrix, [np.nan] * 3)]
+    _path(figure, edges, "Cell", guide, 2)
+
+    radii = np.array([CovalentRadius.radius.get(symbol, 1.5) for symbol in symbols])
+    distances = np.linalg.norm(places[:, None] - places[None], axis=2)
+    bonded = np.triu(distances <= 1.15 * (radii[:, None] + radii[None]), 1)
+    metal = np.array([site.specie.is_metal for site in structure])
+    if not metal.all():  # metal atoms of a compound such as TiO2 are close, but bonded through the others
+        bonded &= ~(metal[:, None] & metal[None])
+    near = np.argwhere(bonded)
+    _path(figure, [row for i, j in near for row in (places[i], places[j], [np.nan] * 3)], "Bonds", guide, 5)
+
+    for number, symbol in enumerate(dict.fromkeys(symbols)):
+        chosen = np.array([other == symbol for other in symbols])
+        x, y, z = places[chosen].T
+        figure.add_scatter3d(  # atoms are moved into the cell, so its corners are the limits
+            x=x, y=y, z=z, mode="markers", name=symbol, hovertemplate="%{x:.3f}, %{y:.3f}, %{z:.3f} Å",
+            marker={"size": 6 + 6 * radii[chosen][0], "color": colors[number % len(colors)],
+                    "line": {"width": 1, "color": guide}},
+        )
+    # Equal scales on all axes. The longest side has a fixed length, so that a tall cell fits.
+    limits = np.array(_limits(matrix))
+    size = limits[:, 1] - limits[:, 0]
+    axes = {f"{axis}axis": {"visible": False, "range": ends}
+            for axis, ends in zip("xyz", limits.tolist(), strict=True)}
+    ratio = dict(zip("xyz", (1.5 * size / size.max()).tolist(), strict=True))
+    figure.update_layout(
+        height=460, margin={"l": 0, "r": 0, "t": 10, "b": 0}, legend={"orientation": "h", "y": 1.02},
+        scene={"aspectmode": "manual", "aspectratio": ratio, **axes,
+               "camera": {"projection": {"type": "orthographic"}, "eye": {"x": 1.5, "y": -1.7, "z": 0.7}}},
+    )
+    return figure
+
+
+def _limits(matrix) -> list[list[float]]:
+    corners = np.array([np.array(corner) @ matrix for corner in np.ndindex(2, 2, 2)])
+    return np.stack([corners.min(axis=0), corners.max(axis=0)], axis=1).tolist()
+
+
+def _path(figure, rows, name: str, color: str, width: int) -> None:
+    if rows:
+        x, y, z = np.array(rows, float).T
+        figure.add_scatter3d(x=x, y=y, z=z, mode="lines", name=name, showlegend=False, hoverinfo="skip",
+                             line={"color": color, "width": width})

@@ -83,9 +83,12 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   newer and pseudopotentials. Limits: PBE-like functionals with U, D3 and collinear spin; hybrid
   functionals and, for QE, spin-orbit coupling are refused. `run.sh` was tested with stand-in
   programs, not with real VASP or QE.
-- **Materials Toolkit:** write, for example, *XRD of NaCl* or *surface of Cu (111)*. The app finds the crystal
-  in three databases and calculates X-ray patterns and distances, builds vacancies, substitutions and
-  surfaces, and prepares VASP inputs for up to 50 structures at once.
+- **Materials Toolkit:** say or write, for example, *XRD of sodium chloride* or *surface of copper 111*. The app
+  finds the crystal in three databases, opens the tool and tells you the result, aloud if you want.
+  It shows crystals in 3D, calculates X-ray patterns and distances, compares your measured pattern with
+  database entries, builds supercells, vacancies, substitutions, surfaces and interfaces, and prepares VASP
+  inputs for up to 50 structures at once. It also finds materials by property, draws phase diagrams of
+  two elements, searches papers and converts units. Speech uses your browser (Chrome, Edge or Safari).
 - **Structure Analysis:** lattice, symmetry, neighbour distances, layer thickness, vacuum, and
   primitive, conventional or supercells, from POSCAR, CONTCAR or CIF.
 - **Lattice Scan:** equilibrium lattice constant and stiffness from five or more runs at different

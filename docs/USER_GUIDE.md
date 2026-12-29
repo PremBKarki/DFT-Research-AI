@@ -64,21 +64,42 @@ point for the other.
 
 ## Materials Toolkit
 
-Write what you need, or upload a structure and choose a tool.
+Press **Speak** and say what you need, or write it and press **Go**. You can also choose a tool and fill in
+its fields by hand. Turn on **Read answers aloud** to hear the result.
 
 | Example | Result |
 | --- | --- |
-| `XRD of NaCl` | Powder pattern and list of peaks |
-| `distances in Si` | Radial distribution g(r) and number of neighbours |
-| `vacancy in TiO2` | One supercell for each kind of site. Type an element to replace the atom instead |
-| `surface of Cu (111)` | One slab for each termination |
-| `VASP inputs for ScN` | INCAR, KPOINTS and POSCAR; add more files for many materials at once |
 | `Sc2C` | Values of three databases |
+| `2x2x1 supercell of silicon` | 3D view of a cell of any size; POSCAR and CIF |
+| `XRD of sodium chloride` | Powder pattern and list of peaks |
+| `match my XRD of TiO2` | Compares your measured pattern with all entries of the formula |
+| `distances in Si` | Radial distribution g(r) and number of neighbours |
+| `oxygen vacancy in TiO2`, `replace O with N in TiO2` | One supercell for each kind of site |
+| `surface of copper 111` | One slab for each termination |
+| `interface of GaN (001) and AlN (001)` | Film on a substrate in the smallest common cell, with the strain |
+| `VASP inputs for ScN` | INCAR, KPOINTS and POSCAR; add more files for many materials at once |
+| `stiffest material with Si and O`, `materials with Ga and N and band gap above 1` | Table from JARVIS-DFT |
+| `phase diagram of nickel and aluminum` | Formation energies and stable compounds (Materials Project) |
+| `papers about ScN monolayers` | Papers with links |
+| `convert 5 eV to kJ/mol` | Energy, length, pressure, surface energy and force |
 
-- The command box looks for these words and a formula. It is not an AI and needs no key.
+- The app looks for fixed words, names and formulas. It is not an AI and needs no key.
+- Speech needs Chrome, Edge or Safari and permission for the microphone. The app receives only the text. The
+  browser can send the sound to a service of Google, Microsoft or Apple. Writing avoids this.
+- Your words are shown above the answer. Check them, because a formula can be misheard. You can spell it
+  ("S C 2 C") or say the name of a common compound. A name with several meanings, such as iron oxide, is refused.
+- Every answer about a crystal starts with its formula and entry. If you do not name the atom to replace, the
+  app starts with the one most like the new atom in electronegativity and tells you.
+- Planes have one digit for each index. For hexagonal crystals, four indices such as (10-10) also work; the
+  third is dropped, so the answer says 1 0 0. An unclear plane is refused.
 - Check which database entry is chosen. A formula can have several phases.
 - XRD intensities have no heat vibration or preferred orientation. Compare the angles first.
-- Slabs and defects are unrelaxed starting structures. Test the size of the cell.
+- The match of a measured pattern is a first look, not a Rietveld refinement. The file needs two columns, 2θ
+  and intensity.
+- Slabs, interfaces and defects are unrelaxed starting structures. Test the size of the cell, and for
+  interfaces several distances and sideways positions.
+- The property search reads at most 200 entries and tells you if there are more.
+- The app has no machine-learning predictions and no analysis of microscope images.
 
 ## Work with several agents
 
