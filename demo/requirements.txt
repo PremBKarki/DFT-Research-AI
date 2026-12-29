@@ -4,6 +4,7 @@ streamlit==1.69.0
 python-dotenv==1.2.5
 anthropic==2.25.0
 pypdf[crypto]==7.4.2
+pymatgen==2026.10.24
 pymatgen-core==2026.12.15
 spglib==2.8.0
 numpy==2.5.5

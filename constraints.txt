@@ -53,6 +53,7 @@ pydantic==2.14.4
 pydeck==0.9.4
 pygments==2.21.1
 pylatexenc==2.11
+pymatgen==2026.10.24
 pymatgen-core==2026.12.15
 pyparsing==3.3.4
 pypdf==7.4.2

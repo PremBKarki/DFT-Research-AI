@@ -13,6 +13,7 @@ from tests.test_dft_pages import _open
 from tests.test_toolkit import material, nacl, rutile, silicon
 from tools import commands, materials_database, materials_search, steps
 from tools.materials_database import SearchResult
+from tools.structure_analyzer import to_poscar
 from ui import plots
 
 
@@ -224,3 +225,20 @@ def test_planner_without_ai(database):
     app.text_area[0].input("pattern of table salt")
     next(b for b in app.button if b.label == "Plan").click().run()
     assert "API key" in app.error[0].value
+
+
+# ---- A crystal that no database has, as for new monolayers ----
+
+
+def test_own_file_is_kept_by_a_command(database, monkeypatch):
+    app = _say(monkeypatch, "XRD of NaCl")  # the databases find nothing
+    assert "No structure of NaCl was found" in _reply(app) and "Upload" in _reply(app)
+    app.radio(key="toolkit_source").set_value("Upload").run()
+    app.file_uploader(key="toolkit_file").set_value(("POSCAR", to_poscar(nacl()).encode(), "text/plain")).run()
+    app.session_state["toolkit_heard"] = "NaCl, 2x2x2 supercell, remove Cl, then XRD"
+    app.run()
+    assert not app.exception and app.radio(key="toolkit_source").value == "Upload"
+    assert _reply(app).startswith("NaCl, POSCAR") and "63 atoms" in _reply(app)
+    app.session_state["toolkit_heard"] = "XRD of silicon"  # another crystal comes from the databases
+    app.run()
+    assert app.radio(key="toolkit_source").value == "Databases" and "No structure of Si" in _reply(app)

@@ -10,6 +10,7 @@ pypdf[crypto]>=7.4,<8
 
 # Phase 4: structures and DFT files
 pymatgen-core>=2026.12,<2027.12
+pymatgen>=2026.10,<2027.12
 spglib>=2.8,<3
 
 # Phase 5: numbers and plots

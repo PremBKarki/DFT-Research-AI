@@ -120,6 +120,10 @@ def _crystal(tool: str | None) -> str:
     picked = _from_database() if source == "Databases" else pick_structure("toolkit_file")
     if picked is None:
         st.info("Search for a formula above, or upload a structure file.")
+        result = st.session_state.get("toolkit_result")
+        if source == "Databases" and result and not _entries(result[1]):
+            return (f"No structure of {result[0]} was found in the databases that answered. If you have your own file, "
+                    "choose Upload below. The tool then uses it.")
         return ""
     if not tool:
         return ""
@@ -182,9 +186,12 @@ def _run(text: str, spoken: bool = False) -> None:
     st.session_state["toolkit_problem"] = ""
     try:
         command = commands.read(text, spoken)
+        own = bool(command.formulas) and _is_uploaded(command.formulas[0])
         if command.formulas:
             with st.spinner(f"Searching {' and '.join(command.formulas)} in three databases..."):
                 for formula, key in zip(command.formulas, ("toolkit_result", "toolkit_second"), strict=False):
+                    if own and key == "toolkit_result":
+                        continue  # the file of the user has this formula
                     st.session_state[key] = (formula, materials_database.search(formula))
                     st.session_state.pop(f"{key}_entry", None)
     except ValueError as error:
@@ -192,7 +199,7 @@ def _run(text: str, spoken: bool = False) -> None:
         return
     state = st.session_state
     state["toolkit_tool"] = command.tool
-    if command.formulas:
+    if command.formulas and not own:
         state["toolkit_source"] = "Databases"
     # Without a plane in the command, the usual one is set, not the one of the command before.
     places = {commands.SURFACE: [("toolkit", (1, 1, 1))],
@@ -223,6 +230,19 @@ def _run(text: str, spoken: bool = False) -> None:
     if command.tool == commands.UNITS:
         state["units_value"] = command.value
         state["units_from"], state["units_to"] = command.units
+
+
+def _is_uploaded(formula: str) -> bool:
+    """Whether the user works with an uploaded crystal of this formula. A command must not replace it."""
+    upload = st.session_state.get("toolkit_file")
+    if st.session_state.get("toolkit_source") != "Upload" or upload is None:
+        return False
+    try:
+        structure = read_structure(upload.name, upload.getvalue().decode("utf-8", errors="replace"))
+        return materials_database.reduced_formula(structure.composition.reduced_formula) == (
+            materials_database.reduced_formula(formula))
+    except (StructureError, ValueError):
+        return False
 
 
 def _entries(result) -> list:
@@ -409,11 +429,11 @@ def _defect(structure) -> dict | None:
     st.caption("One defect for each kind of site. Magnetic order is not considered, although it can "
                "make equal sites different.")
     _downloads("defects", {cell.name: cell.structure for cell in cells})
-    kinds = "one kind of site" if len(cells) == 1 else f"{len(cells)} kinds of sites"
+    kinds = "is one kind of site" if len(cells) == 1 else f"are {len(cells)} kinds of sites"
     what = f"{element} replaced by {replacement}" if replacement else f"{element} vacancy"
     if len(elements) > 1 and st.session_state.get("toolkit_guessed") == element:
         what += f" (you did not name the atom to change, so I chose {element})"
-    return {"answer": f"{what}: there is {kinds}. The cell has {len(cells[0].structure)} atoms after the change. "
+    return {"answer": f"{what}: there {kinds}. The cell has {len(cells[0].structure)} atoms after the change. "
                       "It is not relaxed.",
             "defects": [{"name": cell.name, **cell.facts} for cell in cells], "repeats": repeats}
 
