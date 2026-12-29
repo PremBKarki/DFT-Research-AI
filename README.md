@@ -3,6 +3,8 @@
 A research assistant for computational materials science, focused on Density
 Functional Theory (DFT), MXenes and VASP calculations.
 
+**Author:** Prem Bahadur Karki, M.Sc. Physics
+
 **Status: all 9 phases are finished.** The 31 pages and 27 agents are implemented. Calculations
 themselves run outside this app, on Linux workstations or clusters. New here? Read the
 [user guide](docs/USER_GUIDE.md).

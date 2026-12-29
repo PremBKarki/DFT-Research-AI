@@ -12,6 +12,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 APP_NAME = "DFT Research AI"
+AUTHOR = "Prem Bahadur Karki, M.Sc. Physics"  # also in CITATION.cff, LICENSE and README.md
 APP_VERSION = "1.0.0"  # saved with results; change it in CITATION.cff too
 TAGLINE = "Intelligent Computational Materials Science Research Assistant"
 CURRENT_PHASE = 9

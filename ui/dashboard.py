@@ -3,13 +3,14 @@
 import streamlit as st
 
 from core.agent_manager import AGENTS, PHASES
-from core.config import APP_NAME, CURRENT_PHASE, TAGLINE
+from core.config import APP_NAME, AUTHOR, CURRENT_PHASE, TAGLINE
 from ui.components import load_projects, project_table
 
 
 def render() -> None:
     st.title(APP_NAME)
     st.write(TAGLINE)
+    st.caption(f"Author: {AUTHOR}")
 
     projects = load_projects()
     ready = sum(agent.phase <= CURRENT_PHASE for agent in AGENTS)

@@ -8,4 +8,5 @@ type: software
 repository-code: "https://github.com/PremBKarki/DFT-Research-AI"
 url: "https://dft-research-ai.vercel.app"
 authors:
-  - name: "DFT Research AI contributors"
+  - family-names: "Karki"
+    given-names: "Prem Bahadur"

@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import streamlit as st
 
-from core.config import ROOT, Settings, get_settings, use_settings
+from core.config import AUTHOR, ROOT, Settings, get_settings, use_settings
 from database import db
 
 EXAMPLES = ROOT / "demo" / "examples"
@@ -26,7 +26,7 @@ NOTICE = f"""\
 - Search words are sent to the literature and materials services named on the search pages.
 - Free, for research and teaching, **without any warranty**. Check every result against the original
   program before you publish it.
-- [Source code]({SOURCE}) under the MIT licence. Questions, problems and privacy requests:
+- Author: {AUTHOR}. [Source code]({SOURCE}) under the MIT licence. Questions, problems and privacy requests:
   [issues]({SOURCE}/issues) (public, so without personal data).
 - Independent project, not affiliated with or approved by VASP Software GmbH or the developers of the
   other programs named here.

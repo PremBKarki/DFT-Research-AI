@@ -1,5 +1,5 @@
 # Packages of the online demo: the versions tested with Python 3.13. Without pytest.
-# A change of this file also restarts the demo, so that it loads all changed modules. Last: 2026-12-29, plot colours.
+# A change of this file also restarts the demo, so that it loads all changed modules. Last: 2026-12-29, author.
 streamlit==1.69.0
 python-dotenv==1.2.5
 anthropic==2.25.0

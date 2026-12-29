@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from core.agent_manager import AGENTS, PHASES
-from core.config import CURRENT_PHASE, ROOT, setup_logging
+from core.config import APP_VERSION, AUTHOR, CURRENT_PHASE, ROOT, setup_logging
 from core.resources import BOOKS, WEBSITES, google_books
 from core.software_registry import CODE_NAMES, DFT_CODES
 from database import db
@@ -45,6 +45,16 @@ def test_reference_lists_are_well_formed():
     urls += [site[1] for sites in WEBSITES.values() for site in sites]
     urls += [book[3] or google_books(book[0]) for books in BOOKS.values() for book in books]
     assert all(url.startswith(("https://", "http://")) for url in urls)
+
+
+def test_author_and_version_are_the_same_everywhere():
+    name = AUTHOR.split(",")[0]
+    given, family = name.rsplit(" ", 1)
+    citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    assert f'family-names: "{family}"' in citation and f'given-names: "{given}"' in citation
+    assert f"version: {APP_VERSION}\n" in citation
+    assert name in (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert AUTHOR in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_logging_is_set_up_once_for_many_tabs(log_folder):
