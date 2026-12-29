@@ -17,7 +17,7 @@ from core.agent_manager import load_agent
 from core.config import APP_NAME, APP_VERSION, get_settings, save_provider
 from core.llm import LLMError, get_provider
 from database import db
-from tools.number_check import input_problems, unknown_numbers
+from tools.number_check import input_problems, unknown_numbers, wrong_signs
 
 log = logging.getLogger("dft.ui")
 
@@ -276,6 +276,7 @@ def ask_agent(
     if key in st.session_state and st.session_state[key][0] == data:
         st.markdown(st.session_state[key][1])
         show_unknown_numbers(unknown_numbers(st.session_state[key][1], data + question))
+        show_wrong_signs(wrong_signs(st.session_state[key][1], data + question))
         show_input_problems(st.session_state[key][1])
 
 
@@ -284,6 +285,13 @@ def show_input_problems(answer: str) -> None:
     if found := input_problems(answer):
         st.warning("The app's own check of the INCAR in this answer found:\n\n"
                    + "\n".join(f"- {escape(text)}" for text in found))
+
+
+def show_wrong_signs(numbers: list[str]) -> None:
+    if numbers:
+        st.warning(f"The data have these numbers of the answer only with the opposite sign: "
+                   f"{', '.join(numbers)}. This can be an error or only another way to say it. "
+                   "Compare them with the data.")
 
 
 def show_unknown_numbers(numbers: list[str]) -> None:

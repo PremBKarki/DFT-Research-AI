@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 
 from core.agent_manager import AGENTS, load_agent
 from core.llm import LLMError, Provider
-from tools.number_check import unknown_numbers
+from tools.number_check import unknown_numbers, wrong_signs
 
 log = logging.getLogger("dft.workflow")
 WORKERS = 4  # requests at the same time; more would reach the API's rate limits sooner
@@ -32,6 +32,7 @@ class Report:
     text: str = ""
     error: str = ""
     unknown: list[str] = field(default_factory=list)  # numbers that are not in the facts
+    signs: list[str] = field(default_factory=list)  # numbers with the opposite sign in the facts
 
 
 @dataclass
@@ -77,7 +78,8 @@ def run(provider: Provider, outcome: Outcome, tasks: list[Task],
             text = load_agent(task.module).respond(provider, facts, task.question)
             outcome.reports.append(Report(
                 agent_name(task.module), text,
-                unknown=unknown_numbers(text, facts + task.question)))
+                unknown=unknown_numbers(text, facts + task.question),
+                signs=wrong_signs(text, facts + task.question)))
         return work
 
     for name, _, error in parallel({agent_name(t.module): job(t) for t in tasks}):
@@ -102,6 +104,7 @@ def run(provider: Provider, outcome: Outcome, tasks: list[Task],
     else:
         outcome.summary.text = text
         outcome.summary.unknown = unknown_numbers(text, known + outcome.goal)
+        outcome.summary.signs = wrong_signs(text, known + outcome.goal)
         progress("Research Agent: ready")
 
 

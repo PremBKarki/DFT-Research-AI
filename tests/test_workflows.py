@@ -18,7 +18,7 @@ from tools.calculation_summary import collect
 from tools.dft_facts import for_question
 from tools.literature_search import Paper
 from tools.materials_database import Material, SearchResult
-from tools.number_check import input_problems, unknown_numbers
+from tools.number_check import input_problems, unknown_numbers, wrong_signs
 from tools.web import ServiceError
 
 
@@ -96,6 +96,48 @@ def test_finished_reports_survive_an_interruption():
 )
 def test_unknown_numbers(answer, found):
     assert unknown_numbers(answer, '{"gap": 0.5134, "energy": -7236.20221}') == found
+
+
+@pytest.mark.parametrize(
+    ("answer", "found"),
+    [
+        ("The formation energy is -0.35 eV/atom.", []),
+        ("The formation energy is $-0.35$ or −352 meV.", []),
+        ("The formation energy is 0.35 eV/atom.", ["0.35"]),
+        ("| Formation energy | 352 meV |", ["352"]),
+        ("The gap is -1.20 eV.", ["-1.20"]),
+        ("The gap is minus 1.2 eV.", ["-1.2"]),
+        ("E = - 1.2 eV", ["-1.2"]),
+        # Right, although the sign is not written
+        ("It lies 0.35 eV/atom below the elements.", []),
+        ("The energy is lowered by 0.35 eV.", []),
+        ("Its magnitude is 0.35 eV.", []),
+        # A dash that is not a minus sign
+        ("- 1.2 eV is the gap", []),
+        ("Between 0.35-1.2 eV or 0.35 – 1.2 eV below zero", []),
+        ("With PBE-1.2 and ± 0.35", []),
+        # Both signs are known, or the number is in no data
+        ("The moments are 2.5 and -2.5.", []),
+        ("The gap is -7.7 eV.", []),
+        # The word "below" in another sentence does not count.
+        ("It is below. The formation energy is 0.35 eV.", ["0.35"]),
+    ],
+)
+def test_wrong_signs(answer, found):
+    known = '{"formation": -0.352, "gap": 1.2, "moments": [2.5, -2.5], "date": "2026-12-29"}'
+    assert wrong_signs(answer, known) == found
+
+
+def test_dates_and_exponents_are_not_negative_facts():
+    assert wrong_signs("In 29 runs with 15 atoms", "2026-12-29, run-15") == []
+    assert wrong_signs("The strain is 0.02", '{"strain": 2e-2}') == []
+
+
+def test_reports_name_wrong_signs():
+    outcome = Outcome("Is it stable?", {"energy": -7.5})
+    workflow_manager.run(Stand(), outcome, [Task("structure_agent", "Is it?", {"energy": -7.5})])
+    assert outcome.reports[0].signs == outcome.summary.signs == ["7.5"]
+    assert outcome.reports[0].unknown == ["1.23"]
 
 
 def test_unit_prefixes_count_only_with_a_unit():

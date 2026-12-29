@@ -185,7 +185,7 @@ manuscripts. Scientific Writing sends the selected results, papers' titles and e
 content, and your notes; you can view the data first. Projects are not sent. Uploaded books stay on
 your computer; if you press Ask below a book search, the pages found and chosen results are sent.
 The VASP, structure and similar pages send nothing until you press Ask; you can view the data
-first. Below each answer, the app lists numbers that are not in the data that were sent. A workflow
+first. Below each answer, the app lists numbers that are not in the data that were sent, or only with the opposite sign. A workflow
 sends the shown data to several agents, and their reports to the Research Agent. POTCAR contents are never read beyond the potential's name, functional and cutoff. Search words go to the literature and materials services. Do not enter confidential data you may not share.
 
 To use another Claude model, set `CLAUDE_MODEL` in `.env`.

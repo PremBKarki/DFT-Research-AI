@@ -59,7 +59,8 @@ of `pw.x`, `dos.x` and `projwfc.x` (29 December 2026). Corrected:
   times and once gave no answer. With checked facts, which the app now adds, all six main statements were
   right. The facts cover these questions, so this is not an independent test, and other questions can still
   go wrong. The goal of less than 1 % wrong statements is **not** met. AI stays off in the public demo.
-- The check of numbers in AI answers compares values, not their meaning or sign.
+- The check of numbers in AI answers compares values and signs, not their meaning. A missing minus sign is
+  not reported if the sentence has a word such as "below" or "lower".
 - Four of the eight plot colours have a contrast below 3 : 1 on white. Lines also have names, and data can be
   saved as CSV. Tests with a screen reader were not done.
 - Nobody watches the demo around the clock. Problems are reported as

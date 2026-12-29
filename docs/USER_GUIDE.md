@@ -101,6 +101,7 @@ Finished reports are saved even if you leave the page early.
 | The app checks | The app cannot check |
 | --- | --- |
 | Numbers that are not in the data (listed below the answer) | Whether a number is used for the right thing |
+| Numbers that the data have only with the opposite sign | Whether "higher" or "lower" is the right word |
 | Citations that are not in the list of papers | Whether a paper really supports the sentence |
 | Quotations and values from PDFs against the page | Explanations and conclusions in words |
 

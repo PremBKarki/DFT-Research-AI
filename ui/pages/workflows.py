@@ -12,7 +12,7 @@ from database import workflows as saved
 from tools import calculation_summary, literature_search, materials_database
 from tools.vasp_reader import find_folders
 from tools.web import ServiceError
-from ui.components import escape, log, show_findings, show_unknown_numbers, storage_errors
+from ui.components import escape, log, show_findings, show_unknown_numbers, show_wrong_signs, storage_errors
 
 COMPUTERS = ("Laptop (about 8 cores)", "Workstation (Linux)", "Computing cluster (HPC)")
 MAX_FOLDERS = 6
@@ -213,5 +213,6 @@ def _show(path: Path, number: int) -> None:
 def _text(report: dict, facts: dict) -> None:
     st.markdown(report["text"])
     show_unknown_numbers(report["unknown"])
+    show_wrong_signs(report.get("signs", []))  # older saved reports have no such list
     if wrong := workflows.unknown_references(report["text"], facts):
         st.error(f"The text cites papers that are not in the list: {', '.join(wrong)}.")
