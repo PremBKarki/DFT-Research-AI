@@ -69,6 +69,8 @@ def from_text(text: str, parameter: str, atoms: int) -> Series:
     """Read lines with the setting and the total energy in eV."""
     rows = []
     for line in text.strip().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
         try:
             value, energy = map(float, line.replace(",", " ").split())
         except ValueError as error:

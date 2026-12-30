@@ -76,9 +76,10 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   an API key. Materials Project band gaps are not available this way.
 - **VASP Workspace:** check a calculation for common problems, and prepare INCAR, KPOINTS and
   POSCAR templates (relaxation, static, DOS, band structure, elastic constants, optics). Copy calculation folders into `data/calculations`, or upload the files.
-- **Quantum ESPRESSO Workspace:** check `pw.x` outputs and prepare input templates.
+- **Quantum ESPRESSO Workspace:** check `pw.x` outputs and prepare input templates. The tab **Solving DFT**
+  explains the steps of a calculation and has a complete silicon example with known results.
 - **Complete setup** (tab in both workspaces): a ZIP with all input files and one `run.sh`, with the
-  structure and settings of one of your VASP calculations. Steps: lattice scan of a layer (VASP),
+  structure and settings of one of your VASP calculations. Steps: convergence tests (QE), lattice scan of a layer (VASP),
   relaxation, static run, DOS, bands and optics (VASP). `run.sh` stops at the first failed step,
   repeats nothing that is finished and overwrites no output. The app does not start it.
   You need a computer with VASP and your licensed POTCAR files, or with Quantum ESPRESSO 7.1 or

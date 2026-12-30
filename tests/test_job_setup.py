@@ -9,10 +9,11 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from pymatgen.core import Lattice, Structure
 from streamlit.testing.v1 import AppTest
 
 from core import workflows
-from tools import band_analysis, dos_analysis, job_setup, qe_files
+from tools import band_analysis, convergence_analysis, dos_analysis, job_setup, qe_files, qe_guide
 from tools.calculation_summary import collect
 from tools.vasp_inputs import check_inputs
 
@@ -53,6 +54,7 @@ def _bash():
     return None
 
 
+QE_RUN = ["relax", "scf", "bands", "dos"]
 BASH = _bash()
 needs_bash = pytest.mark.skipif(BASH is None, reason="needs bash (Git for Windows)")
 
@@ -159,7 +161,7 @@ def test_what_cannot_be_prepared_is_refused(setup):
 
 
 def test_qe_input_has_one_species_for_each_spin(setup):
-    files = job_setup.qe_package(setup, list(job_setup.QE_STEPS))
+    files = job_setup.qe_package(setup, QE_RUN)
     text = files["01_relax/pw.in"]
     assert "ntyp = 3" in text and "cell_dofree = '2Dxy'" in text and "assume_isolated = '2D'" in text
     assert re.search(r"starting_magnetization\(2\) = 0.2 .*Sc1", text)
@@ -266,6 +268,18 @@ def test_vasp_script_stops_at_problems(vasp):
 
 
 @needs_bash
+@pytest.mark.parametrize("sizes", [[3.2, 3.24, 3.28, 3.32, 3.36], [3.1, 3.14, 3.18, 3.22, 3.26]])
+def test_minimum_next_to_the_edge(tmp_path, setup, vasp, sizes):
+    """The lowest energy is the second or the last but one point."""
+    _, _, env = vasp
+    setup.lattice = sizes
+    folder = _write(tmp_path / "near", job_setup.vasp_package(setup, ["lattice"]))
+    code, output = _run(folder, **env)
+    assert code == 0, output
+    assert "a = 3.23000 A" in (folder / "01_lattice/result.txt").read_text()
+
+
+@needs_bash
 def test_minimum_at_the_edge_stops_the_script(tmp_path, setup, vasp):
     _, _, env = vasp
     setup.lattice = [2.95, 3.0, 3.05, 3.1, 3.15]
@@ -295,9 +309,93 @@ echo "   JOB DONE."
 '''
 
 
+# Energies of silicon in Ry: "Computational Materials Science", Tri-Chandra Community (2026), chapter 17
+PW = r'''
+echo "$3" >> "$LOG"
+cut=$(awk '/ecutwfc/ { print $3 }' "$3"); k=$(awk '/K_POINTS/ { getline; print $1 }' "$3")
+case $cut in 20) c=0.00067;; 30) c=0.00008;; 40) c=0.00001;; *) c=0;; esac
+case $k in 4) d=0.01346;; 5) d=0.00600;; 6) d=0.00165;; 8) d=0.00022;; *) d=0;; esac
+e=$(awk -v c=$c -v d=$d 'BEGIN { printf "%.8f", -15.74133 + c + d }')
+grep -q "'../../tmp'" "$3" && t=../../tmp || t=../tmp
+mkdir -p $t/Si.save; echo xml > $t/Si.save/data-file-schema.xml
+echo "!    total energy              =     $e Ry"
+echo "   JOB DONE."
+'''
+
+
+def _silicon(n, steps):
+    a = 5.431 / 2
+    structure = Structure(Lattice([[0, a, a], [a, 0, a], [a, a, 0]]), ["Si", "Si"], [[0] * 3, [0.25] * 3])
+    setup = job_setup.Setup(structure, 40, (n, n, n), False, potentials={"Si": "Si.UPF"})
+    return job_setup.qe_package(setup, steps)
+
+
+@needs_bash
+@pytest.mark.parametrize("n, finished", [(10, True), (8, False)])
+def test_qe_convergence_tests_decide(tmp_path, n, finished):
+    """8 x 8 x 8 is 1.5 meV/atom off for silicon, so the later steps must not start."""
+    folder = _write(tmp_path / "si", _silicon(n, ["converge", "scf"]))
+    (folder / "pseudo").mkdir()
+    (folder / "pseudo/Si.UPF").write_text("x")
+    (tmp_path / "pw.sh").write_text(PW, newline="\n")
+    log = tmp_path / "log"
+    env = {"MPI": f"bash {(tmp_path / 'pw.sh').as_posix()}", "LOG": log.as_posix()}
+    code, output = _run(folder, **env)
+    table = folder / "00_converge/kpoints.dat"
+    series = convergence_analysis.from_text(table.read_text(), "k-points in the full grid", 2)
+    assert series.values[-1] == round(1.5 * n) ** 3
+    assert (folder / "00_converge/cutoff.dat").read_text().count("\n") == 7
+    if finished:
+        assert code == 0, output
+        assert "kpoints: converged from 1000, this package uses 1000" in output
+        assert (folder / "01_scf/pw.out").exists()
+        assert len(log.read_text().splitlines()) == 11  # 10 tests and the scf run
+        code, _ = _run(folder, **env)
+        assert code == 0 and len(log.read_text().splitlines()) == 11
+    else:
+        assert code == 1 and "not converged: kpoints" in output
+        assert not (folder / "01_scf/pw.out").exists()
+        # A looser limit is the user's own decision.
+        code, output = _run(folder, **env, LIMIT="2")
+        assert code == 0, output
+
+
+def test_qe_convergence_changes_one_setting(setup):
+    setup.cutoff = 60
+    files = job_setup.qe_package(setup, ["converge"])
+    inputs = {path: text for path, text in files.items() if path.endswith("pw.in")}
+    assert len(inputs) == 10  # 6 cut-offs, 5 grids, one is in both
+    for path, text in inputs.items():
+        cutoff = float(re.search(r"ecutwfc = (\S+)", text)[1])
+        assert f"ecutrho = {8 * cutoff:g} " in text and "outdir = '../../tmp'" in text
+        assert cutoff == 60 or "12 12 1 0 0 0" in text, path
+        assert re.search(r"K_POINTS automatic\n  \d+ \d+ 1 0 0 0", text)
+    assert "Convergence tests" in files["README.txt"]
+
+
+def test_qe_guide_page(database):
+    def show():
+        from ui.pages import quantum_espresso
+
+        quantum_espresso.render()
+
+    app = AppTest.from_function(show, default_timeout=60).run()
+    assert not app.exception
+    titles = [s.value for s in app.subheader]
+    assert "3. Solve it self-consistently" in titles and "Practice: silicon" in titles
+    files = qe_guide.silicon_package()
+    assert "Si.pbe-rrkj.UPF" in files["02_scf/pw.in"] and "5.476" in files["README.txt"]
+    assert "nspin" not in files["02_scf/pw.in"] and "smearing = 'gauss'" in files["02_scf/pw.in"]
+
+
+def test_error_messages_have_a_remedy():
+    message = "electrons (1): charge is wrong: smearing is needed"
+    assert qe_guide.remedy(message).startswith("For a metal") and qe_guide.remedy("something else") == ""
+
+
 @needs_bash
 def test_qe_script_uses_the_relaxed_structure(tmp_path, setup):
-    folder = _write(tmp_path / "qe", job_setup.qe_package(setup, list(job_setup.QE_STEPS)))
+    folder = _write(tmp_path / "qe", job_setup.qe_package(setup, QE_RUN))
     (tmp_path / "qe.sh").write_text(QE, newline="\n")
     log = tmp_path / "log"
     env = {"MPI": f"bash {(tmp_path / 'qe.sh').as_posix()}", "LOG": log.as_posix()}

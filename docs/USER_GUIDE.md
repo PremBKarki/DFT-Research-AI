@@ -38,6 +38,12 @@ also be uploaded.
 4. Unzip it on the computer that has the program and read `README.txt`.
    - VASP: set `VASP` and `POTCAR_DIR` at the top of `run.sh`. It joins your own licensed potentials.
    - Quantum ESPRESSO: put the pseudopotentials into `pseudo` and set `ecutwfc` and `ecutrho`.
+     With the step **Convergence tests**, `run.sh` first tests `ecutwfc` and the k-points one at a time. It
+     stops before the other steps if your values differ by more than 1 meV per atom from the highest test.
+     To see the curves, paste `00_converge/cutoff.dat` into **Convergence Analysis > Typed values**. The file
+     has eV; choose *ecutwfc (Ry)* as the setting. `degauss` of a metal is not tested.
+   - New to Quantum ESPRESSO? Start with the silicon package in the tab **Solving DFT** and compare your
+     results with the table there.
 5. Start it: `bash run.sh`, `sbatch run.sh` or `qsub run.sh`. If it stops, read the message, solve the
    problem and start it again.
 6. Copy the finished folder into `data/calculations`. Leave out `POTCAR`, `CHGCAR`, `tmp` and `pseudo`.

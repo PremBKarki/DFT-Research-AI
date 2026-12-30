@@ -8,7 +8,7 @@ import io
 import math
 import re
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from tools.energies import _grid
@@ -25,6 +25,7 @@ VASP_STEPS = {
     "optics": "Optical properties",
 }
 QE_STEPS = {
+    "converge": "Convergence tests (cut-off and k-points)",
     "relax": "Relaxation of cell and atoms (vacuum kept)",
     "scf": "Static run (charge density)",
     "bands": "Band structure",
@@ -372,7 +373,8 @@ for a in {" ".join(f"{a:.3f}" for a in setup.lattice)}; do
 done
 cat "$table"
 # Minimum of the parabola through the lowest point and its two neighbours
-best="$(awk '!/^#/ {{ x[n] = $1; y[n] = $2; if (n == 0 || $2 < y[m]) m = n; n++ }}
+best="$(awk 'BEGIN {{ n = 0 }}
+    !/^#/ {{ x[n] = $1; y[n] = $2; if (n == 0 || $2 < y[m]) m = n; n++ }}
     END {{
         if (m == 0 || m == n - 1) exit 1
         p = x[m] - x[m-1]; q = x[m] - x[m+1]; r = y[m] - y[m+1]; s = y[m] - y[m-1]
@@ -441,9 +443,14 @@ def qe_package(setup: Setup, steps: list[str]) -> dict[str, str]:
     _check(setup, steps, QE_STEPS)
     if _noncollinear(setup):
         raise ValueError("Spin-orbit coupling and non-collinear spins are not supported here for QE.")
-    names = {step: f"{number:02d}_{step}" for number, step in enumerate(steps, 1)}
+    # The tests are number 00, so the other folders keep their numbers.
+    names = {step: f"{number:02d}_{step}" for number, step in enumerate(steps, "converge" not in steps)}
     prefix = setup.structure.composition.reduced_formula
-    files = {f"{folder}/pw.in": _pw_input(setup, step) for step, folder in names.items()}
+    files = {f"{folder}/pw.in": _pw_input(setup, step) for step, folder in names.items() if step != "converge"}
+    if "converge" in names:
+        for folder, cutoff, grid in {run[1:] for runs in _tests(setup).values() for run in runs}:
+            text = _pw_input(replace(setup, cutoff=cutoff, grid=grid), "scf")
+            files[f"{names['converge']}/{folder}/pw.in"] = text.replace("'../", "'../../")
     if "dos" in names:
         shared = f"  prefix = '{prefix}'\n  outdir = '../tmp'\n"
         files[f"{names['dos']}/dos.in"] = f"&DOS\n{shared}  fildos = '{prefix}.dos'\n  DeltaE = 0.01\n/\n"
@@ -452,6 +459,21 @@ def qe_package(setup: Setup, steps: list[str]) -> dict[str, str]:
     files["run.sh"] = _qe_script(setup, names, prefix)
     files["README.txt"] = _qe_readme(setup, names)
     return files
+
+
+def _tests(setup: Setup) -> dict[str, list[tuple[float, str, float, tuple]]]:
+    """Return table name -> value, folder, cut-off and grid of each test. One setting changes at a time."""
+    def folder(cutoff: float, grid: tuple) -> str:
+        return f"ecut_{cutoff:g}_k_{'x'.join(map(str, grid))}"
+
+    cutoffs = [c for c in (setup.cutoff + add for add in (-20, -10, 0, 10, 20, 30)) if c >= 15]
+    tests = {"cutoff": [(c, folder(c, setup.grid), c, setup.grid) for c in cutoffs]}
+    grids = {tuple(max(2, round(n * factor)) if n > 1 else 1 for n in setup.grid)
+             for factor in (0.5, 0.75, 1, 1.25, 1.5)}
+    if len(grids) > 2:
+        tests["kpoints"] = [(math.prod(g), folder(setup.cutoff, g), setup.cutoff, g)
+                            for g in sorted(grids, key=math.prod)]
+    return tests
 
 
 def qe_notes(setup: Setup) -> list[str]:
@@ -616,6 +638,42 @@ converged() {
 '''
 
 
+_TESTS = r'''
+# Convergence tests ---------------------------------------------------------------
+LIMIT="${LIMIT:-1}"  # meV per atom
+failed=""
+compare() {  # folder, table, value used in this package, then value:folder of each test
+    local folder="$1" table="$2" chosen="$3" pair
+    shift 3
+    for pair in "$@"; do
+        run "$folder/${pair#*:}" pw.in pw.out pw.x
+        converged "$folder/${pair#*:}"
+    done
+    echo "# $table  total energy (eV), ATOMS atoms in the cell" > "$folder/$table.dat"
+    for pair in "$@"; do
+        awk -v value="${pair%%:*}" '/^!/ { e = $(NF - 1) } END { printf "%s %.8f\n", value, e * 13.605693122994 }' \
+            "$folder/${pair#*:}/pw.out" >> "$folder/$table.dat"
+    done
+    # Converged: this value and all higher ones are within LIMIT of the highest one.
+    awk -v limit="$LIMIT" -v chosen="$chosen" -v table="$table" 'BEGIN { n = 0 }
+        !/^#/ { x[n] = $1; e[n] = $2; n++ }
+        END {
+            first = n
+            for (i = n - 1; i >= 0; i--) {
+                d = 1000 * (e[i] - e[n-1]) / ATOMS
+                if ((d < 0 ? -d : d) > limit) break
+                first = i
+            }
+            for (i = 0; i < n; i++)
+                printf "%s %s: %.3f meV/atom from the highest\n", table, x[i], 1000 * (e[i] - e[n-1]) / ATOMS
+            if (first >= n - 1) { print table ": no tested value is converged"; exit 1 }
+            print table ": converged from " x[first] ", this package uses " chosen
+            exit !(chosen + 0 >= x[first] + 0)
+        }' "$folder/$table.dat" | tee "$folder/$table.txt" || failed="$failed $table"
+}
+'''
+
+
 def qe_start(setup: Setup, job: str, title: str) -> str:
     """Return the first part of run.sh: settings to check and the functions prepare and run."""
     prefix = setup.structure.composition.reduced_formula
@@ -634,6 +692,15 @@ PREFIX={prefix}
 
 def _qe_script(setup: Setup, names: dict[str, str], prefix: str) -> str:
     text = qe_start(setup, f"{prefix}_qe", ", ".join(names))
+    if "converge" in names:
+        text += _TESTS.replace("ATOMS", str(len(setup.structure)))
+        chosen = {"cutoff": setup.cutoff, "kpoints": math.prod(setup.grid)}
+        for table, runs in _tests(setup).items():
+            pairs = " ".join(f"{value:g}:{folder}" for value, folder, *_ in runs)
+            text += f"compare {names['converge']} {table} {chosen[table]:g} {pairs}\n"
+        if len(names) > 1:
+            text += ('[ -z "$failed" ] || stop "The settings of this package are not converged:$failed. '
+                     'Make a new package with higher values, or change LIMIT if you need less."\n')
     if "relax" in names:
         folder = names["relax"]
         text += f'''
@@ -669,6 +736,12 @@ def _qe_readme(setup: Setup, names: dict[str, str]) -> str:
 U: the HUBBARD card needs Quantum ESPRESSO 7.1 or newer. A U value depends on the program, because the
 projections differ: the value used in VASP is only a starting point here.
 """ if setup.hubbard else "")
+    tests = ("""
+Convergence tests: 00_converge changes ecutwfc and the k-points one at a time, for the structure of this package.
+The cut-off for the density stays 8 times ecutwfc. If your settings are not within 1 meV per atom of the highest
+test, run.sh stops before the other steps. Paste cutoff.dat or kpoints.dat into Convergence Analysis > Typed values.
+kpoints.dat counts the points of the full grid. The smearing (degauss) is not tested: for a metal, test it too.
+""" if "converge" in names else "")
     notes = "".join(f"\nNOTE: {note}" for note in qe_notes(setup))
     notes = f"{notes}\n" if notes else ""
     return f"""Quantum ESPRESSO package for {setup.structure.composition.reduced_formula}
@@ -682,7 +755,7 @@ Steps
 3. Set ecutwfc and ecutrho in every pw.in to the values advised for these files.
 4. Check MPI in run.sh and the lines for your job system. Test the convergence.
 5. Start: bash run.sh{_submit(setup)}
-{hubbard}{notes}
+{hubbard}{tests}{notes}
 run.sh stops at the first step that fails or does not converge. Start it again to continue: finished
 steps are not repeated and no output is overwritten.
 

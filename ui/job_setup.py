@@ -59,8 +59,10 @@ def _form(found: job_setup.Setup, vasp: bool, key: str) -> tuple[job_setup.Setup
     known = dict(job_setup.VASP_STEPS if vasp else job_setup.QE_STEPS)
     if vasp and not found.slab:
         del known["lattice"]
-    steps = st.multiselect("Steps", list(known), [s for s in known if s != "optics"],
+    steps = st.multiselect("Steps", list(known), [s for s in known if s not in ("optics", "converge")],
                            format_func=known.get, key=f"{key}_steps")
+    if not vasp and "converge" not in steps:
+        st.caption("For a new material or new pseudopotentials, add the convergence tests.")
     left, right = st.columns(2)
     if vasp:
         cutoff = left.number_input("ENCUT (eV)", 100.0, 2000.0, float(found.cutoff), 10.0,
