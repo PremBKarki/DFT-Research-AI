@@ -165,8 +165,9 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   plain article, not a journal template.
 - **Research Project Manager:** create projects, choose a DFT code and change the status.
   Projects can be archived but not deleted.
-- **Research Resources:** books on DFT, electronic structure, quantum physics, general physics and
-  mathematics (free ones are marked, the others open a Google Books search), and links to VASP,
+- **Research Resources:** the top 15 books for DFT with a reading order and five original papers, more
+  books on electronic structure, quantum physics, general physics and mathematics (free ones are marked,
+  the others open the publisher's page or a Google Books search), and links to VASP,
   VESTA, paper search and materials databases. Under **My book PDFs**, upload your own books and
   find the pages that help to understand a result you added to Material Comparison. The search
   works without AI; Claude can then explain the result and cite the pages. Limits: it finds words,

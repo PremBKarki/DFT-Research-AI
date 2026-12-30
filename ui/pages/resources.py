@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 from core.config import get_settings
-from core.resources import BOOKS, WEBSITES, google_books
+from core.resources import BOOKS, DFT_PAPERS, READING_ORDER, TOP_DFT_BOOKS, WEBSITES, google_books
 from database import books, results
 from tools.pdf_reader import MAX_BOOK_BYTES, MAX_BOOK_PAGES, PdfError, read_pages
 from ui.components import ask_agent, escape, storage_errors
@@ -38,9 +38,28 @@ def _book_list() -> None:
         icon=":material/search:", disabled=not words.strip(),
     )
     st.caption(
-        "**Free** books can be read at the author's or publisher's website. The others open a "
-        "Google Books search, where you can find a preview, a shop or a library."
+        "**Free** books can be read at the author's or publisher's website. The others open the "
+        "publisher's page or a Google Books search, where you can find a preview, a shop or a library."
     )
+    st.header("Top 15 books for DFT")
+    st.caption("A personal selection for DFT and materials research, most useful first. Not an official ranking.")
+    st.markdown("\n".join(
+        f"{number}. [{title}]({url or google_books(f'{title} {author}')}), {author} ({edition}): {use}"
+        + (" **(free)**" if free else "")
+        for number, (title, author, edition, use, url, free) in enumerate(TOP_DFT_BOOKS, start=1)
+    ))
+    st.subheader("Where to start")
+    st.write("Reading order for research on MXenes and other materials with VASP:")
+    st.markdown("\n".join(
+        f"{number}. {TOP_DFT_BOOKS[place - 1][1]}, *{TOP_DFT_BOOKS[place - 1][0]}*: {use}"
+        for number, (place, use) in enumerate(READING_ORDER, start=1)
+    ))
+    st.subheader("Original papers")
+    st.write("Books are not enough for research. Read these papers too, and cite the ones whose method you use.")
+    st.markdown("\n".join(
+        f"- [{authors}, {journal}](https://doi.org/{doi}): {use}"
+        for authors, journal, use, doi in DFT_PAPERS
+    ))
     for subject, entries in BOOKS.items():
         st.header(subject)
         st.markdown("\n".join(
