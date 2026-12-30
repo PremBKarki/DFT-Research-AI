@@ -26,8 +26,8 @@ def test_database_rejects_bad_input(database):
 
 def test_page_titles_and_agents_are_consistent():
     titles = {page.title for page in PAGES}
-    assert len(titles) == len(PAGES) == 31
-    assert len({agent.module for agent in AGENTS}) == len(AGENTS) == 28
+    assert len(titles) == len(PAGES) == 32
+    assert len({agent.module for agent in AGENTS}) == len(AGENTS) == 29
     for agent in AGENTS:
         assert set(agent.pages) <= titles
         assert 1 <= agent.phase <= len(PHASES)

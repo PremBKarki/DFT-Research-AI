@@ -15,6 +15,7 @@ from ui.pages import (
     dynamical,
     electronic,
     formation,
+    hubbard,
     lattice,
     literature,
     magnetic,
@@ -68,6 +69,7 @@ SECTIONS: dict[str, list[Page]] = {
         Page("DFT Software Center", "apps", software.render),
         Page("VASP Workspace", "folder_open", vasp.render),
         Page("Quantum ESPRESSO Workspace", "folder_open", quantum_espresso.render),
+        Page("Hubbard U", "tune", hubbard.render),
     ],
     "Structure": [
         Page("Structure Analysis", "category", structure.render),

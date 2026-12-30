@@ -48,6 +48,26 @@ also be uploaded.
 Do not combine total energies of VASP and Quantum ESPRESSO. A U value of one program is only a starting
 point for the other.
 
+## Calculate and use a Hubbard U
+
+U is not a constant of the element: it depends on the material, the program and its potentials.
+
+1. Relax the structure without U and copy the run into `data/calculations`.
+2. Open **Hubbard U**, tab **Prepare the calculation**. Choose the program and press **Read settings**.
+   - VASP: choose the atom, the supercell and the potentials α. The package has one run without a potential
+     and two for each α. In `POTCAR` the potential of this element appears twice; `run.sh` does this.
+   - Quantum ESPRESSO 7.1 or newer: choose the elements and the q-point grid. `run.sh` starts `pw.x`, then
+     `hp.x`. For a magnetic insulator it makes a second `pw.x` run with fixed occupations, as `hp.x` needs.
+3. Check the starting moments, download the package and start `bash run.sh` on the other computer.
+4. Copy the finished folder into `data/calculations` and open the tab **Read U**. Read the warnings first.
+5. Repeat with a larger supercell (VASP) or more q-points (Quantum ESPRESSO) until U stays the same.
+6. Tab **Use U (Dudarev)**: type the elements and U. Copy the lines into `INCAR` or `pw.in`. Leave J at 0 for
+   a U from linear response, because it is already the effective value.
+7. Relax the structure again with this U. Use the same U in all runs whose energies you compare.
+
+The tab **What else is needed** lists the other steps for both programs. The app does not start VASP or
+Quantum ESPRESSO.
+
 ## From calculations to a manuscript
 
 1. **Calculation Overview:** see which runs did not finish or converge. **VASP Workspace:** check

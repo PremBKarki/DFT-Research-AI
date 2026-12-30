@@ -138,7 +138,7 @@ def test_bad_files_give_a_message(calculations):
 def test_energy_agents_use_the_shared_rules(claude):
     provider = get_provider(get_settings())
     modules = [agent.module for agent in AGENTS if agent.phase == 6]
-    assert len(modules) == 7
+    assert len(modules) == 8
     for module in modules:
         assert load_agent(module).respond(provider, "{}", "Hello")
         assert "never estimate it" in claude.requests[-1]["body"]["system"]

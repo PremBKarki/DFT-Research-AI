@@ -331,11 +331,10 @@ structure=POSCAR  # the newest structure
 '''
 
 
-def _vasp_script(setup: Setup, names: dict[str, str]) -> str:
-    formula = setup.structure.composition.reduced_formula
-    labels = " ".join(setup.potentials.get(e, e) for e in setup.elements)
-    text = _header(setup, f"{formula}_vasp") + f'''
-# {formula}: {", ".join(names)}. Start: bash run.sh{_submit(setup)}
+def vasp_start(setup: Setup, job: str, title: str, labels: str) -> str:
+    """Return the first part of run.sh: settings to check, POTCAR and the function run_vasp."""
+    return _header(setup, job) + f'''
+# {setup.structure.composition.reduced_formula}: {title}. Start: bash run.sh{_submit(setup)}
 
 # ---- Check these lines for your computer ------------------------------------
 # module load vasp
@@ -344,6 +343,12 @@ POTCAR_DIR="${{POTCAR_DIR:-$HOME/potpaw_PBE}}"  # has one folder for each potent
 POTENTIALS=({labels})
 # -----------------------------------------------------------------------------
 ''' + _COMMON + _VASP_FUNCTIONS
+
+
+def _vasp_script(setup: Setup, names: dict[str, str]) -> str:
+    formula = setup.structure.composition.reduced_formula
+    labels = " ".join(setup.potentials.get(e, e) for e in setup.elements)
+    text = vasp_start(setup, f"{formula}_vasp", ", ".join(names), labels)
     if "lattice" in names:
         folder = names["lattice"]
         text += rf'''
@@ -611,10 +616,12 @@ converged() {
 '''
 
 
-def _qe_script(setup: Setup, names: dict[str, str], prefix: str) -> str:
+def qe_start(setup: Setup, job: str, title: str) -> str:
+    """Return the first part of run.sh: settings to check and the functions prepare and run."""
+    prefix = setup.structure.composition.reduced_formula
     files = " ".join(setup.potentials.get(e, f"{e}.UPF") for e in setup.elements)
-    text = _header(setup, f"{prefix}_qe") + f'''
-# {prefix}: {", ".join(names)}. Start: bash run.sh{_submit(setup)}
+    return _header(setup, job) + f'''
+# {prefix}: {title}. Start: bash run.sh{_submit(setup)}
 
 # ---- Check these lines for your computer ------------------------------------
 # module load quantum-espresso
@@ -623,6 +630,10 @@ POTENTIALS=({files})  # files in the folder pseudo
 # -----------------------------------------------------------------------------
 PREFIX={prefix}
 ''' + _COMMON + _QE_FUNCTIONS
+
+
+def _qe_script(setup: Setup, names: dict[str, str], prefix: str) -> str:
+    text = qe_start(setup, f"{prefix}_qe", ", ".join(names))
     if "relax" in names:
         folder = names["relax"]
         text += f'''

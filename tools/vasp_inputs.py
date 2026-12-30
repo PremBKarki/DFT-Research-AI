@@ -256,6 +256,34 @@ def _check_incar(tags, structure, slab: bool, potentials) -> list[Finding]:
     if "MAGMOM" in tags and structure is not None and collinear:
         if (count := _count(tags["MAGMOM"])) != len(structure):
             found.append(problem(f"MAGMOM has {count} values for {len(structure)} atoms."))
+    return found + _check_hubbard(tags, structure)
+
+
+def _check_hubbard(tags, structure) -> list[Finding]:
+    """Check the tags of DFT + U."""
+    if not re.match(r"\.?T", tags.get("LDAU", "F").strip(), re.I):
+        if any(tag in tags for tag in ("LDAUU", "LDAUTYPE", "LDAUL")):
+            return [warning("INCAR has tags for U, but LDAU = .TRUE. is missing, so VASP uses no U.")]
+        return []
+    found = []
+    if _value(tags, "LDAUTYPE", 2) == 3:
+        found.append(warning("LDAUTYPE = 3 adds a potential to calculate U. It is not a run with U: use "
+                             "LDAUTYPE = 2 for that."))
+    if structure is not None:
+        symbols = [site.specie.symbol for site in structure]
+        # The response calculation splits one element into two species, which is not visible here.
+        species = 1 + sum(a != b for a, b in zip(symbols, symbols[1:], strict=False))
+        for tag in ("LDAUL", "LDAUU", "LDAUJ"):
+            if tag not in tags:
+                found.append(warning(f"{tag} is missing, so VASP uses its default. Set LDAUL, LDAUU and "
+                                     "LDAUJ."))
+            elif (count := _count(tags[tag])) != species and _value(tags, "LDAUTYPE", 2) != 3:
+                found.append(problem(f"{tag} has {count} values, but POSCAR has {species} species."))
+    shells = [int(word) for word in tags.get("LDAUL", "").split() if re.fullmatch(r"-?\d", word)]
+    needed = {2: 4, 3: 6}.get(max(shells, default=-1), 2)
+    if _value(tags, "LMAXMIX", 2) < needed:
+        found.append(warning(f"LMAXMIX should be {needed} for U on these electrons. Runs with a fixed "
+                             "charge density (ICHARG = 11) are wrong without it."))
     return found
 
 

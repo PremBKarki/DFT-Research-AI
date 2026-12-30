@@ -5,7 +5,7 @@ Functional Theory (DFT), MXenes and VASP calculations.
 
 **Author:** Prem Bahadur Karki, M.Sc. Physics
 
-**Status: all 9 phases are finished.** The 31 pages and 28 agents are implemented. Calculations
+**Status: all 9 phases are finished.** The 32 pages and 29 agents are implemented. Calculations
 themselves run outside this app, on Linux workstations or clusters. New here? Read the
 [user guide](docs/USER_GUIDE.md).
 
@@ -99,6 +99,11 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   Limits: the shape of the cell must stay the same, and only `OUTCAR` files are read. For a crystal that
   is not cubic, the stiffness is only an upper limit of the bulk modulus.
 - **VESTA Visualization:** export structures and spin densities for the VESTA program.
+- **Hubbard U:** prepare and read linear-response calculations of U: supercell runs with `LDAUTYPE = 3` in
+  VASP, or `pw.x` and `hp.x` in Quantum ESPRESSO. Gives U with the uncertainty of the fit, the INCAR lines and
+  the `HUBBARD` card in the form of Dudarev (U − J), the energy and shift of each orbital, and a list of what
+  else a DFT + U study needs. Limits: only the response of the atom itself is used in VASP, J is not
+  calculated, and hybrid, meta-GGA and spin-orbit runs are refused.
 - **Property pages:** put each calculation in its own folder in `data/calculations`, or upload
   its files. Plots can be saved as PNG, PDF, SVG and CSV, and results as JSON with the settings
   and a checksum of every input file.

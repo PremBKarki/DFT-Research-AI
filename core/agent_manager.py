@@ -297,6 +297,16 @@ AGENTS = (
         ),
     ),
     AgentInfo(
+        "Hubbard U",
+        "hubbard_agent",
+        ("Hubbard U",),
+        6,
+        (
+            "Calculate U by linear response with VASP or hp.x",
+            "Prepare DFT + U in the form of Dudarev",
+        ),
+    ),
+    AgentInfo(
         "Thermodynamics",
         "thermodynamics_agent",
         ("Thermodynamic Properties",),
