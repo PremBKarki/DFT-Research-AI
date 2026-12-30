@@ -1,6 +1,8 @@
 # Online demo
 
-**Address to share: <https://dft-research-ai.vercel.app>**
+**Demo: <https://dft-research-ai.streamlit.app>**
+
+**Home page of the project, with a link to the demo: <https://dft-research-ai.vercel.app>**
 
 The demo shows the app to other people through a web address, free of charge. Your own work stays on
 your computer: the demo cannot read your `data` folder or your `.env` file.
@@ -34,16 +36,16 @@ After each push to `main`, Streamlit downloads the new code, and the demo uses i
 reloaded. If a page still behaves as before, choose **Reboot app** under **Manage app**, then **Reboot**
 again in the window that asks for confirmation.
 
-## The Vercel address
+## The home page
 
-The app runs on Streamlit at <https://dft-research-ai.streamlit.app>. The Vercel address is one small
-page, `demo/vercel/index.html`, that shows the Streamlit app inside it. So:
+The home page is a separate page on Vercel, made from the folder `website`. It describes the app and links
+to the demo on Streamlit. So:
 
-- Updates of the app appear at both addresses. Do not delete the app on Streamlit.
-- If the app sleeps or a browser blocks the inner page, visitors use the link **Open the app directly**.
-- A push to GitHub does **not** update the Vercel page itself. This is needed only if the Streamlit
-  address changes: correct both addresses in `index.html`, then publish the folder `demo/vercel` again in
-  the Vercel project `dft-research-ai`.
+- Updates of the app do not change the home page, and a push to GitHub does **not** publish it.
+- To change it, edit `website/index.html`, open that file in your browser to check it, then publish the
+  folder `website` again in the Vercel project `dft-research-ai`.
+- Do not delete the app on Streamlit or change its address: the button **Open the demo** leads there.
+- `demo/vercel/index.html` is the earlier page, which showed the demo inside it. It is no longer used.
 
 ## What visitors can do
 
@@ -79,6 +81,6 @@ The examples are test files of pymatgen and phonopy, **not research results**. S
 | The app stopped or is very slow | Open **Manage app**, choose **Reboot app** and confirm |
 | Any other error | Read the log under **Manage app** |
 
-To take the demo offline, delete the app at <https://share.streamlit.io> and the project
-`dft-research-ai` at <https://vercel.com>. This does not affect the
-repository or your own data.
+To take the demo offline, delete the app at <https://share.streamlit.io>. The button on the home page then
+leads nowhere, so change that page too. To take the home page offline, delete the project
+`dft-research-ai` at <https://vercel.com>. Neither affects the repository or your own data.
