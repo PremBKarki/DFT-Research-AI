@@ -30,8 +30,9 @@ You need a GitHub account that can manage this repository, and a free Streamlit 
 Everyone who knows the address can open the demo. To limit it, open the app's settings, then
 **Sharing**, and allow only specific people.
 
-After each push to `main`, the demo updates itself. If a page still behaves as before, the server holds
-an old module in memory: choose **Reboot** under **Manage app**.
+After each push to `main`, Streamlit downloads the new code, and the demo uses it when a page is opened or
+reloaded. If a page still behaves as before, choose **Reboot app** under **Manage app**, then **Reboot**
+again in the window that asks for confirmation.
 
 ## The Vercel address
 
@@ -73,9 +74,9 @@ The examples are test files of pymatgen and phonopy, **not research results**. S
 
 | Problem | What to do |
 | --- | --- |
-| The page still shows an old version | Open **Manage app** and choose **Reboot** |
+| The page still shows an old version | Open **Manage app**, choose **Reboot app** and confirm |
 | Installation fails | Check that Python 3.13 is selected. To change it, delete the app and deploy it again |
-| The app stopped or is very slow | Open **Manage app** and choose **Reboot** |
+| The app stopped or is very slow | Open **Manage app**, choose **Reboot app** and confirm |
 | Any other error | Read the log under **Manage app** |
 
 To take the demo offline, delete the app at <https://share.streamlit.io> and the project
