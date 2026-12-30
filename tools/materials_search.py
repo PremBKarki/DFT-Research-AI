@@ -4,15 +4,17 @@ import math
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
+from pathlib import Path
 
-from tools import commands
+from tools import commands, jarvis_table
 from tools.materials_database import _ELEMENTS, _JARVIS_MISSING, _SOURCES, reduced_formula
 from tools.web import ServiceError, fetch_json
 
 PAGES = 10  # JARVIS sends 20 entries at a time
 _PAGE_SIZE = 20
+CHECKED = 10  # results of the table for which the hull distance is asked online
 _FIELDS = {
     commands.BAND_GAP: "optb88vdw_bandgap", commands.MBJ_GAP: "mbj_bandgap",
     commands.BULK: "bulk_modulus_kv",
@@ -48,6 +50,7 @@ class FindResult:
     total: int | None  # entries with these elements in the database, if it says so
     without_value: int
     source: str = "JARVIS-DFT"
+    complete: bool = True  # False if compounds with further elements were not searched
 
 
 @dataclass(frozen=True)
@@ -86,20 +89,54 @@ def _filter(elements: tuple[str, ...], only: bool) -> str:
 
 
 def find(elements: tuple[str, ...], quantity: str, low: float | None = None, high: float | None = None,
-         highest_first: bool = True, only: bool = False) -> FindResult:
-    """Read entries with all these elements and filter them here.
+         highest_first: bool = True, only: bool = False,
+         without: tuple[str, ...] = (), table: Path | None = None) -> FindResult:
+    """Find entries with all these elements, and perhaps others. This needs the local table of JARVIS-DFT.
+
+    Without the table, the online service is asked. For "HAS ALL" it returns only compounds with exactly
+    these elements, so the result is then marked as not complete.
 
     The filter for values is not sent, because the database ignores it without saying so.
     Without elements, OQMD is asked, because it can filter some values itself.
     """
+    if without:
+        check_elements(without)
+        if both := set(elements) & set(without):
+            raise ValueError(f"{', '.join(sorted(both))} cannot be wanted and left out.")
     if not elements:
-        return _find_everywhere(quantity, low, high, highest_first)
+        return _find_everywhere(quantity, low, high, highest_first, without)
     check_elements(elements)
+    if table and table.is_file() and quantity != commands.ABOVE_HULL:  # the file has no correct hull distances
+        found = [Found(formula, jid, _page(jid), kind, group, value, None) for jid, formula, kind, group, value
+                 in jarvis_table.rows(table, _FIELDS[quantity], elements, without, only)]
+        result = _select(found, low, high, highest_first, None)
+        return replace(result, materials=_with_hull(result.materials[:CHECKED]) + result.materials[CHECKED:])
     entries, total = _read(_filter(elements, only))
     try:
-        return _select(entries, quantity, low, high, highest_first, total)
+        return _select(_records(entries, quantity), low, high, highest_first, total, complete=only)
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise ServiceError("JARVIS-DFT returned data in an unexpected form.") from error
+
+
+def _with_hull(found: list[Found]) -> list[Found]:
+    """Add the hull distances of the online service. They stay empty if it has none or does not answer."""
+
+    def one(material: Found) -> Found:
+        try:
+            data = fetch_json("JARVIS-DFT", f"{_SOURCES['JARVIS-DFT'][0]}/v1/structures", {
+                "filter": f'id="dft_3d_{material.entry}"', "page_limit": 1})["data"]
+            values = data[0]["attributes"] if data else {}
+            known = values.get("_jarvis_jid") == material.entry
+            return replace(material, hull_distance=_number(values.get("_jarvis_ehull")) if known else None)
+        except (ServiceError, KeyError, TypeError, IndexError, AttributeError):
+            return material
+
+    with ThreadPoolExecutor(3) as pool:
+        return list(pool.map(one, found))
+
+
+def _page(entry: str) -> str:
+    return f"https://www.ctcms.nist.gov/~knc6/static/JARVIS-DFT/{entry}.xml"
 
 
 def _read(wanted: str) -> tuple[list[dict], int | None]:
@@ -124,7 +161,8 @@ def _read(wanted: str) -> tuple[list[dict], int | None]:
         raise ServiceError("JARVIS-DFT returned data in an unexpected form.") from error
 
 
-def _find_everywhere(quantity: str, low: float | None, high: float | None, highest_first: bool) -> FindResult:
+def _find_everywhere(quantity: str, low: float | None, high: float | None, highest_first: bool,
+                     without: tuple[str, ...] = ()) -> FindResult:
     if quantity not in _OQMD_FIELDS:
         raise ValueError(f"Enter at least one element. Without elements, only {', '.join(_OQMD_FIELDS)} can be searched.")
     if low is None and high is None:
@@ -133,6 +171,7 @@ def _find_everywhere(quantity: str, low: float | None, high: float | None, highe
     limits = [f"{name}{sign}{limit}" for sign, limit in ((">=", low), ("<=", high)) if limit is not None]
     if quantity == commands.BAND_GAP:
         limits.append(f"_oqmd_stability<={NEAR_HULL}")
+    limits += [f'NOT elements HAS "{element}"' for element in without]
     request = {"filter": " AND ".join(limits), "page_limit": _OQMD_PAGE, "response_fields":
                "chemical_formula_reduced,_oqmd_entry_id,_oqmd_spacegroup," + ",".join(_OQMD_FIELDS.values())}
     if quantity != commands.BAND_GAP:  # OQMD refuses to sort by band gap
@@ -145,7 +184,10 @@ def _find_everywhere(quantity: str, low: float | None, high: float | None, highe
             answer = _ask_oqmd(request | ({"page_offset": start} if start else {}))
             total = answer["meta"].get("data_returned")
             for item in answer["data"]:
-                values, read = item["attributes"], read + 1
+                values = item["attributes"]
+                if set(re.findall(r"[A-Z][a-z]?", values["chemical_formula_reduced"])) & set(without):
+                    continue
+                read += 1
                 value, entry = _number(values.get(name)), str(values.get("_oqmd_entry_id") or item["id"])
                 if value is not None and (low is None or value >= low) and (high is None or value <= high):
                     found[entry] = Found(values["chemical_formula_reduced"], entry,
@@ -198,12 +240,11 @@ def compare(names: tuple[str, ...], quantity: str) -> list[Compared]:
         return list(pool.map(one, names, formulas))
 
 
-def _select(entries, quantity, low, high, highest_first, total) -> FindResult:
-    records = _records(entries, quantity)
+def _select(records: list[Found], low, high, highest_first, total, complete=True) -> FindResult:
     known = [m for m in records if m.value is not None]
     fitting = [m for m in known if (low is None or m.value >= low) and (high is None or m.value <= high)]
     ordered = sorted(fitting, key=lambda m: m.value, reverse=highest_first)
-    return FindResult(ordered, len(records), total, len(records) - len(known))
+    return FindResult(ordered, len(records), total, len(records) - len(known), complete=complete)
 
 
 def _records(entries: list[dict], quantity: str) -> list[Found]:
@@ -217,7 +258,7 @@ def _records(entries: list[dict], quantity: str) -> list[Found]:
         if entry not in found:
             found[entry] = Found(
                 formula=values.get("_jarvis_formula") or values["chemical_formula_reduced"], entry=entry,
-                url=f"https://www.ctcms.nist.gov/~knc6/static/JARVIS-DFT/{entry}.xml",
+                url=_page(entry),
                 kind=values.get("_jarvis_typ"), space_group=values.get("_jarvis_spg_symbol"),
                 value=_number(values.get(f"_jarvis_{_FIELDS[quantity]}")),
                 hull_distance=_number(values.get("_jarvis_ehull")),

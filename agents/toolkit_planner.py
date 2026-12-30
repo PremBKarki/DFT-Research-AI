@@ -6,7 +6,7 @@ app reads each command with its own rules, and the user starts it.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -81,10 +81,21 @@ class Plan(BaseModel):
 _EXAMPLES = {line[2:].strip() for line in ROLE.split("Properties for")[0].splitlines() if line.startswith("- ")}
 # Work that a request can name. A small AI sometimes leaves out one of several parts.
 _PARTS = {"XRD": r"xrd|x-?rays?|diffraction", "VASP inputs": r"vasp|incar|kpoints", "vacancy": steps.VACANCY,
-          "replacement": steps.EXCHANGE, "MBJ band gap": r"mbj",
+          "replacement": steps.EXCHANGE,
           "supercell": r"\d+\s*(?:x|×|by)\s*\d+\s*(?:x|×|by)\s*\d+"}
 _ANIONS = {"oxide": "O", "nitride": "N", "carbide": "C", "sulfide": "S", "sulphide": "S", "chloride": "Cl",
            "fluoride": "F", "boride": "B", "hydride": "H", "phosphide": "P", "selenide": "Se", "telluride": "Te"}
+# A request for the MBJ band gap, by its name or as "a gap from a good functional".
+_BETTER = r"accurate|reliable|good|better|best|exact|precise|realistic|trustworthy|improved"
+_MBJ = (rf"(?:tb-?)?mbj|becke|(?:{_BETTER})\s+(?:\w+\s+)?(?:functionals?|methods?|(?:band ?)?gaps?)|"
+        r"(?:close|closer|closest|near|nearer) to (?:the )?(?:experiments?|experimental|measured|reality)")
+_GAP = r"(?:band ?)?gaps?"
+# Elements after these words are not wanted in the result: "without lead", "harder than silicon".
+_NOT_WANTED = re.compile(r"\b(?:without|no|not|non|except|excluding|free of|than|like|similar to)\b[\s-]*"
+                         r"(?:(?:an?|any|the|contain\w*|other)\s+)*[\w-]+(?:\s+(?:or|nor)\s+[\w-]+)*"
+                         r"|n't\s+(?:\w+\s+){0,2}\w+|\b\w+-free\b", re.IGNORECASE)
+# Words that look like an element: "Can I", a new sentence with "In", 300 K, "lead to".
+_NO_ELEMENT = re.compile(r"\bI\b|(?:^|[.?!:]\s+)(?:In|As|He|No|At|Be|Am)\b|\d\s*[KCVFN]\b|\b[Ll]eads? to\b")
 
 
 @dataclass(frozen=True)
@@ -93,6 +104,7 @@ class Planned:
     tool: str  # empty if the app cannot read the command
     problem: str
     added: tuple[str, ...]  # numbers and formulas that the request did not contain
+    corrected: str = ""  # what the app changed in the command of the AI
 
 
 def plan(provider: Provider, request: str) -> tuple[list[Planned], str, str]:
@@ -123,7 +135,30 @@ def left_out(planned: list[Planned], request: str) -> list[str]:
     if not planned or any(p.tool == commands.PAPERS for p in planned):
         return []
     text = "; ".join(p.text for p in planned)
-    return [part for part, words in _PARTS.items() if steps.has(words, request) and not steps.has(words, text)]
+    missing = [part for part, words in _PARTS.items() if steps.has(words, request) and not steps.has(words, text)]
+    # "Database values" shows the MBJ band gap too.
+    if _wants_mbj(request) and not steps.has("mbj", text) and all(p.tool != commands.DATABASE for p in planned):
+        missing.append("MBJ band gap")
+    return missing + [f"element {element}" for element in _missing_elements(planned, request)]
+
+
+def _wants_mbj(request: str) -> bool:
+    return steps.has("mbj", request) or steps.has(_GAP, request) and steps.has(_MBJ, request)
+
+
+def _anions(request: str) -> list[str]:
+    text = _NOT_WANTED.sub(" ", request).lower()
+    return list(dict.fromkeys(element for ending, element in _ANIONS.items() if ending in text))
+
+
+def _missing_elements(planned: list[Planned], request: str) -> list[str]:
+    """Return the elements of the request that a search among unknown materials leaves out."""
+    if all(p.tool not in (commands.FIND, commands.HULL) for p in planned):
+        return []
+    words = commands.known_words(_NOT_WANTED.sub(" ", _NO_ELEMENT.sub(" ", request)))
+    wanted = [word for word in words if re.fullmatch(r"[A-Z][a-z]?", word)] + _anions(request)
+    found = {e for p in planned for word in commands.known_words(p.text) for e in re.findall(r"[A-Z][a-z]?", word)}
+    return [element for element in dict.fromkeys(wanted) if element not in found]
 
 
 def _checked(form: Plan, request: str) -> list[Planned]:
@@ -135,7 +170,12 @@ def _checked(form: Plan, request: str) -> list[Planned]:
     for text in dict.fromkeys(" ".join(c.split()).strip(" -.") for c in form.commands):
         if not text:
             continue
-        tool = problem = ""
+        tool = problem = corrected = ""
+        # The databases have no hardness, and the app would compare band gaps instead.
+        if steps.has(r"hardness|hardest", text) and not steps.has("papers?", text):
+            text = re.sub(r"\bhardness\b", "bulk modulus", text, flags=re.IGNORECASE)
+            text = re.sub(r"\bhardest\b", "stiffest", text, flags=re.IGNORECASE)
+            corrected = "bulk modulus (stiffness), because the databases have no hardness"
         try:
             tool = commands.read(text).tool
         except ValueError as error:
@@ -144,8 +184,49 @@ def _checked(form: Plan, request: str) -> list[Planned]:
         if text in _EXAMPLES and set(re.findall(r"[A-Z][a-z]?", " ".join(added))) and not any(
                 word in wanted for word in commands.known_words(text)):
             continue  # an example of the instructions that has nothing to do with the request
-        result.append(Planned(text[:300], tool, problem, tuple(dict.fromkeys(added))))
-    return _merged(result)[:MAX_COMMANDS]
+        result.append(Planned(text[:300], tool, problem, tuple(dict.fromkeys(added)), corrected))
+    return _corrected(_merged(result)[:MAX_COMMANDS], request)
+
+
+def _corrected(planned: list[Planned], request: str) -> list[Planned]:
+    """Add a missing element or the MBJ band gap where the request is clear. Other mistakes are only named."""
+    result = list(planned)
+    if _wants_mbj(request) and not any(steps.has("mbj", p.text) for p in planned):
+        for place, item in enumerate(result):
+            if item.tool in (commands.FIND, commands.COMPARE):
+                text = re.sub(rf"\b{_GAP}\b", lambda gap: f"MBJ band gap{'s' if gap[0].endswith('s') else ''}",
+                              item.text, count=1, flags=re.IGNORECASE)
+                result[place] = _changed(item, text, "the MBJ band gap instead of the ordinary one",
+                                         quantity=(commands.BAND_GAP, commands.MBJ_GAP))
+    unwanted = commands.excluded_in(request)
+    for place, item in enumerate(result):
+        if item.tool == commands.FIND and unwanted and not commands.read(item.text).excluded:
+            result[place] = _changed(item, f"{item.text} without {' or '.join(unwanted)}",
+                                     f"without {' or '.join(unwanted)}", excluded=((), unwanted))
+    searches = [place for place, p in enumerate(result) if p.tool == commands.FIND]
+    anions = _anions(request)
+    # With "oxides or nitrides", or with two searches, it is not clear where the element belongs.
+    if len(searches) == len(anions) == 1 and _missing_elements(result, request) == anions:
+        item = result[searches[0]]
+        if elements := commands.read(item.text).elements:
+            text = re.sub(rf"\b{elements[-1]}\b", f"{elements[-1]} and {anions[0]}", item.text, count=1)
+            result[searches[0]] = _changed(item, text, f"the element {anions[0]}",
+                                           elements=(elements, (*elements, anions[0])))
+    return result
+
+
+def _changed(item: Planned, text: str, what: str, **expected: tuple) -> Planned:
+    """Accept a repaired command only if the app reads it as before, except for the expected change."""
+    before = commands.read(item.text)
+    try:
+        after = commands.read(text)
+    except ValueError:  # e.g. MBJ band gaps cannot be searched without an element
+        return item
+    if any(getattr(before, name) != old for name, (old, _) in expected.items()):
+        return item
+    if after != replace(before, text=after.text, **{name: new for name, (_, new) in expected.items()}):
+        return item
+    return replace(item, text=text, corrected=f"{item.corrected} and {what}" if item.corrected else what)
 
 
 def _merged(planned: list[Planned]) -> list[Planned]:
@@ -164,5 +245,5 @@ def _merged(planned: list[Planned]) -> list[Planned]:
         added = tuple(dict.fromkeys(word for place, _ in found for word in planned[place].added))
         for place, _ in found:
             result[place] = None
-        result[found[0][0]] = Planned(text, commands.COMPARE, "", added)
+        result[found[0][0]] = Planned(text, commands.COMPARE, "", added, planned[found[0][0]].corrected)
     return [item for item in result if item]

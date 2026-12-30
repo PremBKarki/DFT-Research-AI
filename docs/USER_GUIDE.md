@@ -82,6 +82,7 @@ its fields by hand. Turn on **Read answers aloud** to hear the result.
 | `materials with band gap above 9` | All of OQMD; without elements, this works for band gap, formation energy and hull distance |
 | `compare band gaps of BN, AlN, GaN and InN` | One value for each material, all from JARVIS-DFT |
 | `XRD of JVASP-1002` | Any tool with exactly this entry of JARVIS-DFT |
+| `highest bulk modulus with Si without O` | Leaves out elements |
 | `highest MBJ band gap with Ga and N` | The same with band gaps of the functional MBJ, usually closer to experiment |
 | `phase diagram of nickel and aluminum`, `phase diagram of Ti, Al and N` | Stable compounds of two or three elements (Materials Project) |
 | `GaN, 2x2x1 supercell, remove one Ga, then XRD` | Several steps: each one uses the result of the step before |
@@ -100,10 +101,16 @@ its fields by hand. Turn on **Read answers aloud** to hear the result.
 - Several steps: supercell, remove or replace one atom, surface, XRD, distances and VASP inputs, at most 8. A step
   that the app does not understand is refused, never left out. If you write no "then", the app puts the supercell
   before the defect and shows the order. If a step fails, the next ones are not done.
+- **Find materials** with elements needs the official JARVIS file (48 MB from figshare). Press the button there once.
+  Without the file, as in the online demo, only compounds with exactly the named elements are found: for Si, not SiC.
+  The hull distances in the file are wrong, so the app asks the online service for those of the ten best results.
+- The databases have no hardness. The app says so and suggests a command with bulk modulus, which is not the same.
 - Not every entry has an MBJ band gap. A missing value stays missing.
 - **Let the AI plan it** turns a goal in your own words into commands. The AI starts nothing and calculates nothing:
   the app checks each command, marks what the AI chose itself, and you press **Run**. If a part of your goal,
-  such as VASP inputs, is missing in the plan, the app asks the AI once more and then tells you. In our tests with the
+  such as VASP inputs, is missing in the plan, the app asks the AI once more and then tells you. If the AI
+  forgets the oxygen of an "oxide", or takes ordinary band gaps although you asked for a good functional, the app
+  corrects the command and says so. It uses bulk modulus for hardness, which the databases do not have. In our tests with the
   free AI, about 1 of 6 plans was still wrong or incomplete, so compare the plan with your goal. Not in the online demo.
 - Check which database entry is chosen. A formula can have several phases.
 - XRD intensities have no heat vibration or preferred orientation. Compare the angles first.

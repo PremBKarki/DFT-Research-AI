@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import asdict
+from pathlib import Path
 
 import numpy as np
 import streamlit as st
@@ -10,6 +11,7 @@ from core.agent_manager import load_agent
 from core.config import get_settings
 from core.llm import LLMError, get_provider
 from tools import (
+    jarvis_table,
     commands, job_setup, literature_search, materials_database, materials_search, steps, units, xrd_match,
 )
 from tools import materials_toolkit as toolkit
@@ -111,6 +113,8 @@ def _planner() -> None:
             if command.problem:
                 left.caption(f"The app cannot run this: {escape(command.problem)}")
                 continue
+            if command.corrected:
+                left.caption(f"Corrected by the app to fit your goal: {escape(command.corrected)}.")
             if command.added:
                 left.caption(f"Chosen by the AI, not by you: {escape(', '.join(command.added))}. Please check.")
             right.button("Run", key=f"toolkit_plan_{number}", on_click=_run_planned, args=(command.text,))
@@ -236,6 +240,7 @@ def _run(text: str, spoken: bool = False) -> None:
         state["toolkit_repeats"] = command.repeats
     if command.tool == commands.FIND:
         state["find_elements"] = " ".join(command.elements)
+        state["find_without"] = " ".join(command.excluded)
         state["find_quantity"] = command.quantity
         state["find_low"], state["find_high"] = command.low, command.high
         state["find_order"] = "Highest first" if command.highest_first else "Lowest first"
@@ -583,11 +588,18 @@ def _find() -> str | None:
         high = right.number_input("At most", value=None, key="find_high")
         order = left.radio("Order", ["Highest first", "Lowest first"], horizontal=True, key="find_order")
         only = right.checkbox("Only these elements", key="find_only")
+        without = left.text_input("Leave out", key="find_without", placeholder="e.g. O F", help=(
+            "Compounds with one of these elements are not shown."))
         go = st.form_submit_button("Find")
+    settings = get_settings()
+    table = jarvis_table.path(settings.database_path.parent)
+    if not table.is_file() and not settings.demo:
+        _offer_table(table)
     if go or st.session_state.pop("find_go", False):
         with st.spinner("Searching..."):
             result = materials_search.find(tuple(re.findall(r"[A-Za-z]+", elements)), quantity, low, high,
-                                           order == "Highest first", only)
+                                           order == "Highest first", only,
+                                           tuple(re.findall(r"[A-Za-z]+", without)), table)
         st.session_state["find_result"] = (quantity, order, result)
     if "find_result" not in st.session_state:
         return None
@@ -602,6 +614,16 @@ def _find() -> str | None:
     st.caption(f"JARVIS-DFT (NIST), {'MBJ' if quantity == commands.MBJ_GAP else 'OptB88vdW'}. {result.read} entries were read; {result.without_value} of them have no "
                "value for this property and are not shown. Entries far above the hull may not exist. Band gaps "
                "of OptB88vdW are usually too small; those of MBJ are usually closer to experiment.")
+    if not result.complete:
+        st.warning("Only compounds with exactly these elements were searched, because the online service of JARVIS-DFT "
+                   "cannot list the others. For Si, for example, SiC is missing. So the best one may be missing too."
+                   + (" The JARVIS file cannot help here: its hull distances are wrong. A phase diagram shows all compounds."
+                      if quantity == commands.ABOVE_HULL else "" if settings.demo or table.is_file() else
+                      " The JARVIS file, offered above, makes the search complete."))
+    elif result.total is None:
+        st.caption("All 3D entries of the JARVIS file of 24 September 2025 were searched. Single layers are not in it. "
+                   f"Hull distances come from the online service, for the first {materials_search.CHECKED} results only: those "
+                   "in the file are wrong. An empty one is unknown.")
     if result.total and result.total > materials_search.PAGES * 20:
         st.warning(f"The database has {result.total} entries with these elements, and only the first "
                    f"{materials_search.PAGES * 20} were read. The best one may be missing. Add an element or choose "
@@ -613,6 +635,17 @@ def _find() -> str | None:
     return (f"I found {count}. The {order.split()[0].lower()} is {best.formula}, "
             f"{quantity[0].lower()}{quantity.split(' (')[0][1:]} {best.value:.3g} {quantity.split('(')[1].rstrip(')')}, "
             f"entry {best.entry}.")
+
+
+def _offer_table(table: Path) -> None:
+    st.info("For complete searches with elements, the app needs the official file of JARVIS-DFT. Without it, compounds "
+            "with further elements are not found.")
+    if st.button("Download the JARVIS file (48 MB)", key="find_download", help=(
+            f"{jarvis_table.NAME} from figshare.com. It is downloaded once. A table of about 10 MB stays in your data folder.")):
+        with st.spinner("Downloading the file and making the table. This can take a few minutes..."):
+            jarvis_table.download(table)
+        st.session_state["find_go"] = "find_result" in st.session_state
+        st.rerun()
 
 
 def _found_in_oqmd(quantity: str, order: str, result) -> str:

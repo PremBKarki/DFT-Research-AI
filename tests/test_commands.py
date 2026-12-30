@@ -1,12 +1,20 @@
 """Written and spoken commands, unit conversion, and the tools that need no crystal."""
 
+import hashlib
+import json
+import zipfile
+from contextlib import contextmanager
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from pymatgen.core import Lattice, Structure
 
 from tests.test_dft_pages import _open, _press
 from tests.test_toolkit import material, nacl, rutile, silicon
-from tools import commands, literature_search, materials_database, materials_search, units, xrd_match
+from tools import (
+    commands, jarvis_table, literature_search, materials_database, materials_search, units, xrd_match,
+)
 from tools import materials_toolkit as toolkit
 from tools.materials_database import SearchResult
 from tools.structure_analyzer import StructureError
@@ -193,6 +201,129 @@ def test_property_search_reads_all_pages_and_filters_here(monkeypatch):
     monkeypatch.setattr(materials_search, "fetch_json", lambda *_: {"data": [{}], "meta": {}})
     with pytest.raises(ServiceError):
         materials_search.find(("Ga",), commands.BAND_GAP)
+
+
+@pytest.mark.parametrize("text, wanted, excluded", [
+    ("materials with Si and no O", ("Si",), ("O",)),
+    ("highest bulk modulus with silicon without oxygen or nitrogen", ("Si",), ("O", "N")),
+    ("materials with Ga, no O, N and band gap above 1", ("Ga",), ("O", "N")),
+    ("materials with Ga and N without O and band gap above 1", ("Ga", "N"), ("O",)),
+    ("materials without O with Ti", ("Ti",), ("O",)),
+    ("lead-free materials with Sn", ("Sn",), ("Pb",)),
+    ("materials with Ti but not containing O, and no C", ("Ti",), ("O", "C")),
+    ("materials with band gap above 9 without F", (), ("F",)),
+    ("materials with Si and O", ("Si", "O"), ()),
+])
+def test_elements_are_left_out(text, wanted, excluded):
+    command = commands.read(text)
+    assert (command.tool, command.elements, command.excluded) == (commands.FIND, wanted, excluded)
+
+
+def test_leaving_out_needs_a_search():
+    for text in ("Si without O", "phase diagram of Ti and Al without N"):
+        with pytest.raises(ValueError, match="Only a search can leave out"):
+            commands.read(text)
+    with pytest.raises(ValueError, match="with and without O"):
+        commands.read("materials with Si and O without O")
+
+
+@pytest.mark.parametrize("text, instead", [
+    ("compare hardness of TiN and SiC", "compare bulk modulus of TiN and SiC"),
+    ("hardest material with W and C", "stiffest material with W and C"),
+    ("hard materials with Si", "highest bulk modulus with W and C"),
+])
+def test_hardness_is_not_answered_with_band_gaps(text, instead):
+    with pytest.raises(ValueError, match="no hardness") as error:
+        commands.read(text)
+    assert str(error.value).endswith(f"You can write: {instead}")
+    assert commands.read(instead).quantity == commands.BULK
+    assert commands.read("papers about hardness of TiN").tool == commands.PAPERS
+
+
+def _file(tmp_path, *entries):
+    """Write a small file with the form of the official one."""
+    archive = tmp_path / "file.zip"
+    with zipfile.ZipFile(archive, "w") as file:
+        file.writestr("jdft_3d.json", json.dumps([
+            {"jid": f"JVASP-{number}", "formula": formula, "typ": "bulk", "spg_symbol": "P1", "bulk_modulus_kv": value,
+             "ehull": 0.1, "atoms": "x" * 500} for number, (formula, value) in enumerate(entries, 1)]))
+    return archive
+
+
+def test_table_finds_all_compounds(tmp_path, monkeypatch):
+    monkeypatch.setattr(jarvis_table, "_CHUNK", 700)  # entries are cut between two parts
+    archive = _file(tmp_path, ("SiC", 212), ("Si", 87), ("SiO2", 320), ("SnO2", 200), ("Fe2SiC", "na"), ("ScN", -99999), ("CoSi", 5))
+    table = jarvis_table.path(tmp_path / "data")
+    table.parent.mkdir()
+    assert jarvis_table.build(archive, table) == 7 and [p.name for p in table.parent.iterdir()] == ["jarvis_3d.db"]
+
+    def fetch(service, url, params):  # the online service is only asked for hull distances
+        number = int(params["filter"].removeprefix('id="dft_3d_JVASP-').rstrip('"'))
+        if number == 2:
+            raise ServiceError("busy")
+        return {"data": [{"attributes": {"_jarvis_jid": f"JVASP-{number}", "_jarvis_ehull": 0.3}}] if number != 1 else []}
+
+    monkeypatch.setattr(materials_search, "fetch_json", fetch)
+
+    def find(*elements, **more):
+        result = materials_search.find(elements, commands.BULK, table=table, **more)
+        assert result.complete
+        return [m.formula for m in result.materials], result.without_value
+
+    assert find("Si") == (["SiO2", "SiC", "Si", "CoSi"], 1)
+    found = materials_search.find(("Si",), commands.BULK, table=table).materials
+    assert [m.hull_distance for m in found] == [0.3, None, None, 0.3]  # never the 0.1 of the file
+    assert find("Si", without=("O",)) == (["SiC", "Si", "CoSi"], 1)
+    assert find("C", "Si", low=100) == (["SiC"], 1)
+    assert find("Si", only=True) == (["Si"], 0)
+    assert find("S") == find("Sc", without=("N",)) == find("Co", without=("Si",)) == ([], 0)  # S is not Si; Co is not C and O
+    assert find("N") == ([], 1)  # a missing value is not a number
+    with pytest.raises(ValueError, match="left out"):
+        find("Si", without=("Si",))
+
+
+def test_table_is_only_made_from_the_whole_official_file(tmp_path, monkeypatch):
+    archive = _file(tmp_path, ("SiC", 212))
+    content = archive.read_bytes()
+
+    @contextmanager
+    def stream(*_, **__):
+        yield SimpleNamespace(is_success=True, status_code=200, iter_bytes=lambda: [content[:50], content[50:]])
+
+    monkeypatch.setattr(jarvis_table.httpx2, "stream", stream)
+    table = tmp_path / "data" / "jarvis_3d.db"
+    with pytest.raises(ServiceError, match="incomplete or was changed"):
+        jarvis_table.download(table)
+    monkeypatch.setattr(jarvis_table, "SIZE", len(content))
+    with pytest.raises(ServiceError, match="incomplete or was changed"):
+        jarvis_table.download(table)
+    assert not list(table.parent.iterdir())
+    monkeypatch.setattr(jarvis_table, "MD5", hashlib.md5(content).hexdigest())
+    assert jarvis_table.download(table) == 1 and [p.name for p in table.parent.iterdir()] == ["jarvis_3d.db"]
+    with zipfile.ZipFile(archive, "w") as file:
+        file.writestr("jdft_3d.json", '[{"jid": "JVASP-1", "formula": "Si"}, {"jid"')
+    with pytest.raises(ServiceError, match="could not be made"):
+        jarvis_table.build(archive, table)
+    assert jarvis_table.rows(table, "bulk_modulus_kv", ("Si",), (), False)[0][1] == "SiC"  # the old table stays
+
+
+def test_table_on_the_page(database, tmp_path, monkeypatch):
+    monkeypatch.setattr(materials_search, "fetch_json", lambda *_: {"data": [_jarvis(1, 2.0)], "meta": {}})
+    monkeypatch.setattr(jarvis_table, "download", lambda table: jarvis_table.build(
+        _file(tmp_path, ("GaN", 170), ("CaGaN", 180)), table))
+    app = _say(monkeypatch, "highest bulk modulus with Ga and N")
+    assert "exactly these elements" in app.warning[0].value
+    app.button(key="find_download").click().run()
+    assert not app.exception and not app.warning and list(app.dataframe[0].value["formula"]) == ["CaGaN", "GaN"]
+    assert not [b for b in app.button if b.key == "find_download"]
+    app = _say(monkeypatch, "lowest hull distance with Ga and N")
+    assert "hull distances are wrong" in app.warning[0].value
+
+
+def test_search_without_the_table_says_what_is_missing(monkeypatch):
+    monkeypatch.setattr(materials_search, "fetch_json", lambda *_: {"data": [_jarvis(1, 2.0)], "meta": {}})
+    assert not materials_search.find(("Ga", "N"), commands.BAND_GAP).complete
+    assert materials_search.find(("Ga", "N"), commands.BAND_GAP, only=True).complete
 
 
 def _phase(formula, nickel, energy, above, method="gga_gga+u"):

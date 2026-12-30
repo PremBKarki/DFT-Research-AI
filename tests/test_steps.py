@@ -226,6 +226,50 @@ def test_copied_example_is_dropped(claude):
     assert len(_plan(claude, "Data of gallium nitride", ["Database values of GaN"])[0]) == 1
 
 
+@pytest.mark.parametrize("goal, command, fixed", [
+    ("Find a hard oxide of silicon", "highest bulk modulus with Si", "highest bulk modulus with Si and O"),
+    ("Nitrides of gallium with a gap above 3 eV according to a good functional",
+     "materials with Ga and N and band gap above 3", "materials with Ga and N and MBJ band gap above 3"),
+    ("Which oxide of zinc has the widest gap, closer to experiment?", "highest band gap with Zn",
+     "highest MBJ band gap with Zn and O"),
+    ("Which nitride of titanium is the hardest?", "highest hardness with Ti", "highest bulk modulus with Ti and N"),
+    ("Hardest nitride of titanium", "hardest material with Ti and N", "stiffest material with Ti and N"),
+    ("Is TiN harder than SiC?", "compare hardness of TiN and SiC", "compare bulk modulus of TiN and SiC"),
+    ("Stiff silicon compounds without oxygen or lead", "highest bulk modulus with Si",
+     "highest bulk modulus with Si without O or Pb"),
+    ("Accurate band gaps of GaN and AlN", "compare band gaps of GaN and AlN", "compare MBJ band gaps of GaN and AlN"),
+])
+def test_clear_mistakes_are_corrected(claude, goal, command, fixed):
+    [planned], _, _ = _plan(claude, goal, [command])
+    assert planned.text == fixed and planned.corrected and not planned.problem
+    assert toolkit_planner.left_out([planned], goal) == [] and len(claude.requests) == 1  # no second question
+
+
+@pytest.mark.parametrize("goal, command, missing", [
+    ("Oxides or nitrides of titanium with a wide gap", "highest band gap with Ti", ["element O", "element N"]),
+    ("Stiff compounds of silicon and carbon", "highest bulk modulus with Si", ["element C"]),
+    ("Materials with a gap above 9 eV by a good functional", "materials with band gap above 9", ["MBJ band gap"]),
+])
+def test_unclear_mistakes_are_named(claude, goal, command, missing):
+    planned, _, _ = _plan(claude, goal, [command])
+    assert planned[0].text == command and not planned[0].corrected
+    assert toolkit_planner.left_out(planned, goal) == missing and len(claude.requests) == 2
+
+
+@pytest.mark.parametrize("goal, command", [
+    ("Find a carbide harder than silicon", "highest bulk modulus with C"),
+    ("Stiff silicon compounds that aren't oxides", "highest bulk modulus with Si"),
+    ("Can I find a zinc semiconductor for 300 K? In which one is the gap widest?", "highest band gap with Zn"),
+    ("Which choices of zinc lead to a wide gap?", "highest band gap with Zn"),
+    ("Find a good material with zinc and a wide gap", "highest band gap with Zn"),
+    ("MBJ band gap of GaN", "Database values of GaN"),
+])
+def test_right_plans_stay(claude, goal, command):
+    [planned], _, _ = _plan(claude, goal, [command])
+    assert (planned.text, planned.corrected) == (command, "") and len(claude.requests) == 1
+    assert toolkit_planner.left_out([planned], goal) == []
+
+
 def test_goals_without_a_tool(claude):
     claude.plans[:] = [{"topic": "something else", "commands": ["XRD of GaN"], "note": "weather"}]
     assert toolkit_planner.plan(get_provider(get_settings()), "Weather in Kathmandu?")[0] == []

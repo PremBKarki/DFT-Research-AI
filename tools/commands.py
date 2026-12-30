@@ -34,7 +34,7 @@ _WORDS = (
     (MATCH, r"match\w*|identify|measured"),
     (INTERFACE, r"interfaces?|heterostructures?|heterojunctions?"),
     (XRD, r"xrd|x-?\s?rays?|diffraction|diffractogram"),
-    (RDF, r"rdf|radial|distances?|neighbou?rs?"),
+    (RDF, r"rdf|radial|(?<!hull )distances?|neighbou?rs?"),
     (DEFECT, rf"defects?|{steps.VACANCY}|{steps.EXCHANGE}"),
     (SURFACE, r"surfaces?|slabs?|facets?"),
     (INPUTS, r"inputs?|incar|kpoints|poscar|vasp|relax\w*"),
@@ -133,6 +133,13 @@ _CALCULATIONS = (r"band ?structures?|density of states|dos|optimi[sz](?:e|es|ing
                  r"alignn(?:-ff)?|slakonet|diffractgpt")
 _OTHER_WORK = r"microscop\w*|s?tem|hrtem|proteins?"
 _ENTRY = re.compile(r"\bJ\s?VASP[\s_-]*(\d+)\b", re.IGNORECASE)
+_ANY_SYMBOL = rf"(?:{'|'.join(sorted(_ELEMENTS, key=len, reverse=True))})"
+_SYMBOL = rf"{_ANY_SYMBOL}(?![\w-])"
+_LEFT_OUT = re.compile(
+    r"\b(?i:without|excluding|except(?:\s+for)?|free\s+of|not|nor|no)\s+(?i:(?:any|with|contain(?:ing)?)\s+)*"
+    rf"({_SYMBOL}(?:(?:\s*,)?(?:\s*\b(?i:and|or|nor|no|without))?\s+{_SYMBOL})*)"
+    rf"|\b({_ANY_SYMBOL})[-\s]free\b")
+_HARDNESS = r"hardness|hardest|harder|vickers|hard\s+(?:materials?|compounds?|crystals?|phases?)"
 _NUMBER = r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
 
 
@@ -147,6 +154,7 @@ class Command:
     replacement: str | None = None
     steps: tuple[Step, ...] = ()
     elements: tuple[str, ...] = ()
+    excluded: tuple[str, ...] = ()  # elements that a search leaves out
     quantity: str | None = None  # one of PROPERTIES
     low: float | None = None
     high: float | None = None
@@ -196,6 +204,13 @@ def read(text: str, spoken: bool = False, entry_formula: str = "") -> Command:
         raise ValueError("Write a number and two units, for example: convert 5 eV to kJ/mol.")
     if tool == PAPERS:
         return Command(tool, _topic(text))
+    if tool in (DATABASE, VIEW) and _has(_HARDNESS, text):
+        instead = re.sub(r"\bhardness\b", "bulk modulus", text, flags=re.IGNORECASE)
+        instead = re.sub(r"\bhardest\b", "stiffest", instead, flags=re.IGNORECASE)
+        if _has(_HARDNESS, instead):
+            instead = "highest bulk modulus with W and C"
+        raise ValueError("The databases have no hardness. Bulk modulus is the closest property here, but a stiff "
+                         f"material is not always hard. You can write: {instead}")
     if tool != INPUTS:  # input files for these calculations are possible
         _check_calculation(text)
     compounds = _different([f for f in _formulas(text) if len(_elements([f])) > 1])
@@ -203,6 +218,9 @@ def read(text: str, spoken: bool = False, entry_formula: str = "") -> Command:
         if _repeats(text)[1]:
             raise ValueError("Find the material first. Then use its formula, for example: 2x2x1 supercell of GaN.")
         return wanted
+    if tool in (DATABASE, VIEW, HULL) and (excluded := excluded_in(text)):
+        raise ValueError(f"Only a search can leave out {', '.join(excluded)}, for example: "
+                         f"materials with Si without {' or '.join(excluded)}.")
     if tool in CRYSTAL_TOOLS:
         check_possible(text)
     text = re.sub(r"(\d)\s*K\b(?!\s*-?\s*dop)", r"\1 kelvin", text)  # a temperature, not potassium
@@ -277,6 +295,13 @@ def _check_calculation(text: str) -> None:
                          "nothing. It can prepare the files for your own calculation, for example: VASP inputs for Si.")
     if other := re.search(rf"\b(?:{_OTHER_WORK})\b", text, re.IGNORECASE):
         raise ValueError(f"This page cannot do \"{other[0]}\". See the examples for what it can do.")
+
+
+def excluded_in(text: str) -> tuple[str, ...]:
+    """Return the elements after "without" or "no", e.g. O in "materials with Si and no O"."""
+    text = _names_to_formulas(text)
+    return tuple(dict.fromkeys(e for found in _LEFT_OUT.finditer(text) for e in _elements(
+        _formulas("of " + (found[1] or found[2])))))
 
 
 def _different(formulas: list[str]) -> list[str]:
@@ -538,7 +563,10 @@ def _search(text: str) -> Command | None:
     if below := re.search(rf"(?:below|under|less than|smaller than|at most|<)\s*({_NUMBER})",
                           text, re.IGNORECASE):
         high = float(below[1])
-    elements = _elements(_formulas(text, hyphens=True))
+    excluded = excluded_in(text)
+    elements = _elements(_formulas(_LEFT_OUT.sub(" ", text), hyphens=True))
+    if both := [e for e in elements if e in excluded]:
+        raise ValueError(f"The command asks for materials with and without {', '.join(both)}.")
     if not elements:
         if quantity not in WITHOUT_ELEMENTS:
             raise ValueError(
@@ -547,7 +575,7 @@ def _search(text: str) -> Command | None:
                 "Without elements you can search band gap, formation energy and hull distance.")
         if low is None and high is None:
             raise ValueError("Name the elements, or give a limit, for example: materials with band gap above 9.")
-    return Command(FIND, text, elements=elements, quantity=quantity or BAND_GAP, low=low, high=high,
+    return Command(FIND, text, elements=elements, excluded=excluded, quantity=quantity or BAND_GAP, low=low, high=high,
                    highest_first=not _has(_LOW, text))
 
 
