@@ -73,7 +73,7 @@ def test_scan_refuses_wrong_input():
         "edge of the scan": good[:5],
         "same lattice constant": [*good, crystal(4.5, 0.0)],
         "same in all runs": [crystal(4.5, i, c=5.0 + i) for i in range(5)],
-        "c must either": [crystal(a, (a - 4.5) ** 2, c=5 + i % 2) for i, a in enumerate(sizes)],
+        "shape of the cell jumps": [crystal(a, (a - 4.5) ** 2, c=5 + i % 2) for i, a in enumerate(sizes)],
     }
     for message, runs in cases.items():
         with pytest.raises(ValueError, match=message):

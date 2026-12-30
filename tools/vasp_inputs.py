@@ -6,7 +6,7 @@ import warnings
 import numpy as np
 
 from tools.findings import Finding, good, problem, warning
-from tools.structure_analyzer import kpoint_grid, layer
+from tools.structure_analyzer import kpoint_grid, layer, open_axes
 
 KINDS = (
     "Relaxation",
@@ -43,6 +43,8 @@ def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: b
     if kind == "Density of states":
         lines += [
             "ICHARG = 11         # keeps the charge; needs CHGCAR from a static run",
+            "ISMEAR = 0          # Gaussian smearing; tetrahedra need a layer or a crystal\nSIGMA  = 0.05       # eV"
+            if sum(open_axes(structure)) > 1 else
             "ISMEAR = -5         # tetrahedron method; needs a dense k-point grid",
             "NEDOS  = 3001",
             "LORBIT = 11         # DOS for each atom and orbital",
@@ -66,7 +68,9 @@ def make_incar(structure, kind: str, encut: int, spin: bool, metal: bool, vdw: b
                 "# For a and b: compare the energy at several in-plane lattice constants.",
             ]
         else:
-            lines.append("ISIF   = 3          # atoms, cell shape and volume")
+            lines.append("ISIF   = 2          # atoms only; ISIF = 3 would also shrink the vacuum"
+                         if any(open_axes(structure)) else
+                         "ISIF   = 3          # atoms, cell shape and volume")
     elif kind == "Elastic constants":
         lines += [
             "IBRION = 6          # small displacements and strains; many calculations",
@@ -112,27 +116,57 @@ def make_kpoints(structure, spacing: float) -> str:
 
 def band_path(structure) -> list[list[tuple[str, tuple[float, float, float]]]]:
     """Return the connected parts of the path, each with (name, fractional coordinates)."""
-    if layer(structure)[1] is not None:
-        return [_layer_path(structure.lattice)]
+    periodic = [axis for axis, empty in enumerate(open_axes(structure)) if not empty]
+    if not periodic:
+        raise ValueError("There is vacuum on all sides, as for a molecule. It has energy levels, but no bands.")
+    if len(periodic) < 3:
+        return [_flat_path(structure.lattice, periodic)]
     from pymatgen.symmetry.bandstructure import HighSymmKpath
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         path = HighSymmKpath(structure)
-    if len(path.prim) != len(structure) or not np.allclose(
-        path.prim.lattice.matrix, structure.lattice.matrix, atol=0.01
-    ):
+    turn = _own_basis(path.prim, structure)
+    if turn is None:
         raise ValueError("The special points are defined for the standard primitive cell. "
                          "Download it from Structure Analysis (Cell: Primitive), repeat the "
                          "static run with it, and use it here.")
-    names = path.kpath["kpoints"]
+    names = {name: tuple(float(x) for x in turn @ np.array(point))
+             for name, point in path.kpath["kpoints"].items()}
     return [[(name.lstrip("\\"), names[name]) for name in part] for part in path.kpath["path"]]
+
+
+def _own_basis(standard, structure) -> np.ndarray | None:
+    """Return the matrix that writes k-points of the standard primitive cell in the basis of this cell.
+
+    None if this is not a primitive cell. The atoms are compared too, because a lattice can have more
+    symmetry than its crystal.
+    """
+    if len(standard) != len(structure):
+        return None
+    if np.allclose(standard.lattice.matrix, structure.lattice.matrix, atol=0.01):
+        return np.eye(3)
+    kinds = np.array([[one.species == two.species for two in standard] for one in structure])
+    for _, _, whole in structure.lattice.find_all_mappings(standard.lattice, ltol=0.002, atol=0.2):
+        if abs(abs(np.linalg.det(whole)) - 1) > 0.01:
+            continue
+        back = np.linalg.inv(whole)
+        places = structure.frac_coords @ back
+        for start in standard.frac_coords:
+            away = places[:, None] - places[0] - (standard.frac_coords[None] - start)
+            near = np.linalg.norm((away - np.round(away)) @ standard.lattice.matrix, axis=2) < 0.05
+            if ((near & kinds).sum(axis=1) == 1).all():
+                return back
+    return None
 
 
 def make_band_kpoints(structure, points: int = 40) -> str:
     """Return a KPOINTS file with lines between the special points of the structure."""
     parts = band_path(structure)
-    lines = ["Band structure path", str(points), "Line-mode", "Reciprocal"]
+    title = "Band structure path"
+    if [name for name, _ in parts[0]] == _OBLIQUE:
+        title += " of an oblique layer; the band edges can lie beside it, so compare with the DOS"
+    lines = [title, str(points), "Line-mode", "Reciprocal"]
     for part in parts:
         for first, last in zip(part, part[1:], strict=False):
             for name, point in (first, last):
@@ -142,8 +176,26 @@ def make_band_kpoints(structure, points: int = 40) -> str:
     return "\n".join(lines)
 
 
-def _layer_path(lattice) -> list[tuple[str, tuple[float, float, float]]]:
-    gamma, equal = lattice.gamma, abs(lattice.a - lattice.b) < 0.01
+_OBLIQUE = ["Gamma", "X", "H", "Y", "Gamma"]
+
+
+def _flat_path(lattice, periodic: list[int]) -> list[tuple[str, tuple[float, float, float]]]:
+    """Return the path of a wire or layer whose periodic axes are the given ones."""
+    if len(periodic) == 1:
+        end = tuple(0.5 if axis == periodic[0] else 0.0 for axis in range(3))
+        return [("Gamma", (0, 0, 0)), ("Z", end)]
+    first, second = periodic
+    angle = lattice.angles[3 - first - second]
+    path = []
+    for name, (x, y, _) in _layer_path(lattice.abc[first], lattice.abc[second], angle):
+        point = [0.0, 0.0, 0.0]
+        point[first], point[second] = x, y
+        path.append((name, tuple(point)))
+    return path
+
+
+def _layer_path(a: float, b: float, gamma: float) -> list[tuple[str, tuple[float, float, float]]]:
+    equal = abs(a - b) < 0.01
     start, m = ("Gamma", (0, 0, 0)), ("M", (0.5, 0, 0))
     if equal and abs(gamma - 120) < 0.1:
         return [start, m, ("K", (1 / 3, 1 / 3, 0)), start]
@@ -153,8 +205,8 @@ def _layer_path(lattice) -> list[tuple[str, tuple[float, float, float]]]:
         if equal:
             return [start, ("X", (0.5, 0, 0)), ("M", (0.5, 0.5, 0)), start]
         return [start, ("X", (0.5, 0, 0)), ("S", (0.5, 0.5, 0)), ("Y", (0, 0.5, 0)), start]
-    raise ValueError("No standard path is known here for an oblique layer. Choose the special "
-                     "points yourself.")
+    # Oblique or centred: these points keep their symmetry for every angle; corners of the zone do not.
+    return [start, ("X", (0.5, 0, 0)), ("H", (0.5, 0.5, 0)), ("Y", (0, 0.5, 0)), start]
 
 
 def check_inputs(
@@ -229,7 +281,7 @@ def _check_incar(tags, structure, slab: bool, potentials) -> list[Finding]:
         elif _value(tags, "ISIF", 2) >= 3 and relaxes and cutoff < 1.3 * needed:
             found.append(warning(f"When the cell changes, ENCUT should be about 1.3 times "
                                  f"ENMAX: {1.3 * needed:.0f} eV here."))
-    if relaxes and _value(tags, "ISIF", 2) >= 3 and slab and (
+    if relaxes and _value(tags, "ISIF", 2) >= 3 and structure is not None and any(open_axes(structure)) and (
         "LATTICE_CONSTRAINTS" not in tags
     ):
         found.append(problem("ISIF >= 3 also relaxes the vacuum of a slab, which can "

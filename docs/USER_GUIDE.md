@@ -54,6 +54,28 @@ also be uploaded.
 Do not combine total energies of VASP and Quantum ESPRESSO. A U value of one program is only a starting
 point for the other.
 
+## Compare several compounds or magnetic orders
+
+Both tabs are in the **VASP Workspace** and work for any compound.
+
+**Several compounds**
+
+1. Choose at least two calculations, or upload one POSCAR or CIF file for each compound.
+2. Check ENCUT, the k-point spacing, the potentials and U. They are the same for all compounds.
+3. Download the package, set `VASP` and `POTCAR_DIR` in the first `run.sh`, and start `bash run.sh`.
+4. `bash summary.sh` writes a table with lattice constants, volume, energy, moment and pressure.
+
+A layer needs its vacuum along c: it gets a lattice scan. With vacuum along other axes (wire, molecule), only the
+atoms are relaxed.
+
+**Magnetic orders**
+
+1. Relax the structure first. Choose it and press **Read settings**.
+2. Give each magnetic element a starting moment, and 0 to all others.
+3. Choose how often the cell is repeated. A larger cell allows more orders, but costs more time.
+4. Look at the list of orders. If a warning says that some were left out, raise the largest number.
+5. Download the package and start `bash run.sh`. In the table, use only orders with the state `kept`.
+
 ## Calculate and use a Hubbard U
 
 U is not a constant of the element: it depends on the material, the program and its potentials.

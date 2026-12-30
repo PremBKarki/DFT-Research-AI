@@ -15,6 +15,7 @@ from tools.findings import Finding, good, problem, warning
 
 _TO_UNIT = {2: 16.02176634, 3: 160.2176634}  # eV/angstrom^2 to N/m, eV/angstrom^3 to GPa
 _SAME = 1e-3  # relative; larger differences of the cell shape are real
+_SMOOTH = 5e-3  # relative; larger steps of a, b or c are not a relaxation
 NEEDED = 5  # sizes; four would fit the four parameters of the equation exactly
 
 
@@ -31,7 +32,10 @@ class Scan:
     residual: float  # meV per atom, root mean square of the sizes used
     curve: tuple[np.ndarray, np.ndarray]
     findings: list[Finding]
-    cubic: bool = True  # only then is the modulus of a crystal the bulk modulus
+    cubic: bool = True  # only then is the modulus of a crystal with a fixed shape the bulk modulus
+    # a, b, c and the volume (crystal) or area (layer) at the minimum, if the shape was relaxed at each size.
+    # The values `a` then stand for the size: the lattice constant a of a cell with the shape at the minimum.
+    cell: tuple[float, float, float, float] | None = None
 
     @property
     def unit(self) -> str:
@@ -54,7 +58,8 @@ def _cubic(shape: tuple) -> bool:
     )
 
 
-def _dimensions(shapes: list) -> int:
+def _dimensions(shapes: list) -> tuple[int, bool]:
+    """Return 2 (c fixed) or 3, and whether the shape is the same at all sizes."""
     a, b, c = (np.array([shape[i] for shape in shapes]) for i in range(3))
     angles = np.array([shape[3] for shape in shapes])
 
@@ -63,15 +68,13 @@ def _dimensions(shapes: list) -> int:
 
     if constant(a):
         raise ValueError("The lattice constant a is the same in all runs.")
-    if not constant(b / a) or np.ptp(angles, axis=0).max() > _SAME:
-        raise ValueError("The shape of the cell changes (b/a or the angles). Only its size may "
-                         "change in a scan.")
+    if constant(b):
+        raise ValueError("The lattice constant b is the same in all runs. A scan of one axis alone gives no "
+                         "equilibrium cell.")
+    same = constant(b / a) and np.ptp(angles, axis=0).max() <= _SAME
     if constant(c):
-        return 2
-    if constant(c / a):
-        return 3
-    raise ValueError("c must either stay fixed (a layer) or change together with a (a crystal). Scans "
-                     "with c/a relaxed at each size are not supported.")
+        return 2, same
+    return 3, same and constant(c / a)
 
 
 def _fit(a: np.ndarray, energies: np.ndarray, factor: float, dimensions: int):
@@ -104,10 +107,22 @@ def analyze(runs: list[Total], window: float = 5.0) -> Scan:
         raise ValueError("The calculations have different atoms in the cell.")
     if missing := [run.name for run in runs if run.lattice is None]:
         raise ValueError(f"No lattice vectors were found in: {', '.join(missing)}.")
-    runs = sorted(runs, key=lambda run: math.hypot(*run.lattice[0]))
+    dimensions, same_shape = _dimensions([_shape(run) for run in runs])
+
+    def extent(run: Total) -> float:
+        return run.area if dimensions == 2 else abs(np.linalg.det(np.array(run.lattice)))
+
+    runs = sorted(runs, key=extent)
     shapes = [_shape(run) for run in runs]
-    dimensions = _dimensions(shapes)
     a = np.array([shape[0] for shape in shapes])
+    if not same_shape:
+        near = min(range(len(runs)), key=lambda i: runs[i].energy)
+        a = a[near] * (np.array([extent(run) for run in runs]) / extent(runs[near])) ** (1 / dimensions)
+        # A relaxed shape follows the size smoothly. Otherwise the energy is not a function of the size alone.
+        for axis in np.array([shape[:3] for shape in shapes]).T:
+            if np.abs(Polynomial.fit(a, axis, 2)(a) / axis - 1).max() > _SMOOTH:
+                raise ValueError("The shape of the cell jumps between the sizes. Either keep the shape (or c of a "
+                                 "layer) fixed, or relax the shape at every size (ISIF = 4 in VASP).")
     if np.diff(a).min() < 1e-4:
         raise ValueError("Two calculations have the same lattice constant.")
     energies = np.array([run.energy for run in runs])
@@ -116,8 +131,7 @@ def analyze(runs: list[Total], window: float = 5.0) -> Scan:
         side = "smaller" if lowest == 0 else "larger"
         raise ValueError(f"The lowest energy is at the edge of the scan (a = {a[lowest]:.3f} Å). "
                          f"Add {side} sizes.")
-    size = runs[0].area if dimensions == 2 else abs(np.linalg.det(np.array(runs[0].lattice)))
-    factor = float(size / a[0] ** dimensions)
+    factor = float(extent(runs[0]) / a[0] ** dimensions)
 
     distance = np.abs(a / a[lowest] - 1)
     used = distance <= window / 100 + 1e-9
@@ -133,14 +147,21 @@ def analyze(runs: list[Total], window: float = 5.0) -> Scan:
     residual = float(np.sqrt(np.mean(errors**2)))
     findings = _assess(runs, a, energies, used, factor, dimensions, a0, residual)
     cubic = _cubic(shapes[0])
-    if dimensions == 3 and not cubic:
+    cell = None
+    if not same_shape:
+        axes = np.array([shape[:3] for shape in shapes])[used]
+        cell = (*(float(Polynomial.fit(a[used], axis, 2)(a0)) for axis in axes.T), factor * a0**dimensions)
+        findings.append(warning("The shape of the cell changes between the sizes, so the energies are fitted "
+                                f"against the {'area' if dimensions == 2 else 'volume'}. This is right only if "
+                                "the shape was relaxed at every size (ISIF = 4 in VASP)."))
+    elif dimensions == 3 and not cubic:
         findings.append(warning("This crystal is not cubic, and c/a is the same at every size. The "
                                 "stiffness is therefore only an upper limit of the bulk modulus, which "
                                 "can be much smaller in layered crystals. Relax the cell for the "
                                 "equilibrium c/a."))
     x = np.linspace(a[used].min(), a[used].max(), 200)
     return Scan(dimensions, [run.name for run in runs], a, energies, used, float(a0), e0,
-                modulus * _TO_UNIT[dimensions], residual, (x, curve(x)), findings, cubic)
+                modulus * _TO_UNIT[dimensions], residual, (x, curve(x)), findings, cubic or not same_shape, cell)
 
 
 def _assess(runs, a, energies, used, factor, dimensions, a0, residual) -> list[Finding]:

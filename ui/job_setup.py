@@ -25,6 +25,8 @@ def render(code: str) -> None:
     st.header(f"{formula}: {name}")
     for note in notes:
         st.warning(note)
+    for note in job_setup.kind_notes(found):
+        st.info(note)
     # New files give a new form, so old answers are not kept for another structure.
     key = f"job_{code}_{hash(tuple(files.values()))}"
     try:
@@ -59,6 +61,8 @@ def _form(found: job_setup.Setup, vasp: bool, key: str) -> tuple[job_setup.Setup
     known = dict(job_setup.VASP_STEPS if vasp else job_setup.QE_STEPS)
     if vasp and not found.slab:
         del known["lattice"]
+    if found.kind == "molecule":
+        del known["bands"]
     steps = st.multiselect("Steps", list(known), [s for s in known if s not in ("optics", "converge")],
                            format_func=known.get, key=f"{key}_steps")
     if not vasp and "converge" not in steps:
@@ -77,20 +81,7 @@ def _form(found: job_setup.Setup, vasp: bool, key: str) -> tuple[job_setup.Setup
         "Starting moment of each atom (μB)",
         " ".join(f"{m:g}" for m in found.moments or []), key=f"{key}_moments",
         help="In the order of POSCAR; 3*0 means three zeros. Empty means no spin.")
-    potentials, hubbard = {}, {}
-    for element in found.elements:
-        label = f"{element}: " + ("folder of your POTCAR" if vasp else "pseudopotential file")
-        default = found.potentials.get(element, element) if vasp else f"{element}.UPF"
-        potentials[element] = right.text_input(label, default, key=f"{key}_pot_{element}").strip()
-        try:
-            shell = job_setup.shell(element)[1]
-        except ValueError:
-            continue
-        if shell.endswith("p") and element not in found.hubbard:
-            continue
-        hubbard[element] = right.number_input(
-            f"{element}: U for {shell} (eV)", 0.0, 15.0, found.hubbard.get(element, 0.0), 0.5,
-            key=f"{key}_u_{element}")
+    potentials, hubbard = elements(found.elements, found.potentials, found.hubbard, vasp, key, right)
     lattice = []
     if "lattice" in steps:
         a = found.structure.lattice.a
@@ -103,22 +94,53 @@ def _form(found: job_setup.Setup, vasp: bool, key: str) -> tuple[job_setup.Setup
                                        format="%.3f", key=f"{key}_step")
         lattice = job_setup.scan_values(first, last, step)
         st.caption(f"{len(lattice)} sizes. b changes with a; c stays fixed.")
+    cores, scheduler, hours = computer(key)
+    numbers = read_grid(grid)
+    values = job_setup.expand(moments)
+    if moments.strip() and not values:
+        raise ValueError("The starting moments must be numbers.")
+    return job_setup.Setup(
+        found.structure, cutoff, numbers, metal, values or None,
+        {e: u for e, u in hubbard.items() if u}, potentials, found.other, lattice,
+        cores, scheduler, hours,
+    ), steps
+
+
+def elements(names: list[str], known: dict[str, str], values: dict[str, float], vasp: bool, key: str,
+             place) -> tuple[dict[str, str], dict[str, float]]:
+    """Ask for the potential and U of each element. `known` and `values` are the ones that were found."""
+    potentials, hubbard = {}, {}
+    for element in names:
+        label = f"{element}: " + ("folder of your POTCAR" if vasp else "pseudopotential file")
+        default = known.get(element, element) if vasp else f"{element}.UPF"
+        potentials[element] = place.text_input(label, default, key=f"{key}_pot_{element}").strip()
+        try:
+            shell = job_setup.shell(element)[1]
+        except ValueError:
+            continue
+        if shell.endswith("p") and element not in values:
+            continue
+        hubbard[element] = place.number_input(
+            f"{element}: U for {shell} (eV)", 0.0, 15.0, values.get(element, 0.0), 0.5,
+            key=f"{key}_u_{element}")
+    return potentials, hubbard
+
+
+def computer(key: str) -> tuple[int, str, int]:
+    """Ask for cores, job system and time limit."""
     columns = st.columns(3)
     cores = columns[0].number_input("Cores", 1, 4096, 8, key=f"{key}_cores")
     scheduler = columns[1].selectbox("Job system", job_setup.SCHEDULERS, key=f"{key}_scheduler")
     hours = columns[2].number_input("Time limit (hours)", 1, 720, 24, key=f"{key}_hours",
                                     disabled=scheduler == "None")
-    numbers = grid.split()
+    return int(cores), scheduler, int(hours)
+
+
+def read_grid(text: str) -> tuple[int, int, int]:
+    numbers = text.split()
     if len(numbers) != 3 or not all(n.isdecimal() and 0 < int(n) < 200 for n in numbers):
         raise ValueError("The k-point grid needs three whole numbers, for example 12 12 1.")
-    values = job_setup.expand(moments)
-    if moments.strip() and not values:
-        raise ValueError("The starting moments must be numbers.")
-    return job_setup.Setup(
-        found.structure, cutoff, tuple(int(n) for n in numbers), metal, values or None,
-        {e: u for e, u in hubbard.items() if u}, potentials, found.other, lattice,
-        int(cores), scheduler, int(hours),
-    ), steps
+    return tuple(int(n) for n in numbers)
 
 
 def _check(setup: job_setup.Setup, package: dict[str, str]) -> None:

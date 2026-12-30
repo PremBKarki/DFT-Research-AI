@@ -86,6 +86,11 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   newer and pseudopotentials. Limits: PBE-like functionals with U, D3 and collinear spin; hybrid
   functionals and, for QE, spin-orbit coupling are refused. `run.sh` was tested with stand-in
   programs, not with real VASP or QE.
+- **Several compounds** (tab in the VASP Workspace): relaxes up to 30 compounds with the same settings, for a fair
+  comparison. Crystals, layers, wires and molecules can be mixed. `summary.sh` writes a table of the results.
+- **Magnetic orders** (tab in the VASP Workspace): finds collinear orders (FM, antiferromagnetic, ferrimagnetic) from
+  the symmetry of any structure, and makes a package that compares them in one cell. Limits: at most 12 magnetic
+  atoms in the cell; spirals and tilted moments are not included, and the lowest order can be missing.
 - **Materials Toolkit:** say or write, for example, *XRD of sodium chloride* or *surface of copper 111*. The app
   finds the crystal in three databases, opens the tool and tells you the result, aloud if you want.
   It shows crystals in 3D, calculates X-ray patterns and distances, compares your measured pattern with
@@ -97,8 +102,9 @@ contains only public example files and never uses AI. How to publish it: [docs/O
   primitive, conventional or supercells, from POSCAR, CONTCAR or CIF.
 - **Lattice Scan:** equilibrium lattice constant and stiffness from five or more runs at different
   cell sizes (third-order Birch-Murnaghan fit), for crystals (GPa) and for layers with fixed c (N/m).
-  Limits: the shape of the cell must stay the same, and only `OUTCAR` files are read. For a crystal that
-  is not cubic, the stiffness is only an upper limit of the bulk modulus.
+  If the shape was relaxed at each size (`ISIF = 4`), the energies are fitted against the volume. Limits: only
+  `OUTCAR` files are read. For a crystal that is not cubic and was scanned with a fixed shape, the stiffness is only
+  an upper limit of the bulk modulus.
 - **VESTA Visualization:** export structures and spin densities for the VESTA program.
 - **Hubbard U:** prepare and read linear-response calculations of U: supercell runs with `LDAUTYPE = 3` in
   VASP, or `pw.x` and `hp.x` in Quantum ESPRESSO. Gives U with the uncertainty of the fit, the INCAR lines and

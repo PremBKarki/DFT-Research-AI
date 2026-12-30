@@ -13,7 +13,7 @@ from pathlib import Path
 
 from tools.energies import _grid
 from tools.qe_reader import _centre_shift, cell_vectors
-from tools.structure_analyzer import StructureError, kpoint_grid, layer, read_structure, to_poscar
+from tools.structure_analyzer import StructureError, kpoint_grid, open_axes, read_structure, to_poscar
 from tools.vasp_inputs import _read_incar, band_path, make_band_kpoints, mixing
 
 VASP_STEPS = {
@@ -62,8 +62,16 @@ class Setup:
         return list(dict.fromkeys(site.specie.symbol for site in self.structure))
 
     @property
+    def kind(self) -> str:
+        """Return crystal, layer (vacuum along c), turned layer (along a or b), wire or molecule."""
+        empty = open_axes(self.structure)
+        if sum(empty) == 1:
+            return "layer" if empty[2] else "turned layer"
+        return ("crystal", "", "wire", "molecule")[sum(empty)]
+
+    @property
     def slab(self) -> bool:
-        return layer(self.structure)[1] is not None
+        return self.kind == "layer"
 
 
 def from_folder(folder: Path) -> tuple[Setup, list[str]]:
@@ -97,6 +105,8 @@ def from_folder(folder: Path) -> tuple[Setup, list[str]]:
         values = expand(tags.get("LDAUU", ""))
         if len(values) == len(setup.elements):
             setup.hubbard = {e: u for e, u in zip(setup.elements, values, strict=True) if u}
+        else:
+            notes.append("LDAUU does not have one value for each element, so U was not taken over. Enter it here.")
         if any(expand(tags.get("LDAUJ", ""))) or tags.get("LDAUTYPE", "2").strip() != "2":
             raise ValueError("Only DFT + U with LDAUTYPE = 2 and J = 0 is supported here.")
     setup.other = {name: tags[name] for name in _KEPT if name in tags}
@@ -120,6 +130,33 @@ def from_folder(folder: Path) -> tuple[Setup, list[str]]:
                 elif "Iteration" in line:
                     break
     return setup, notes
+
+
+def kind_notes(setup: Setup) -> list[str]:
+    """Say what is different when the cell cannot be relaxed because of its vacuum."""
+    if setup.kind == "molecule":
+        return ["There is vacuum on all sides, so this is treated as a molecule: only the atoms are relaxed, "
+                "and the cell is kept. One k-point is enough."]
+    if setup.kind == "wire":
+        return ["There is vacuum in two directions, so this is treated as a wire: only the atoms are relaxed. "
+                "The length of the cell is kept. Find it with several runs of different length."]
+    if setup.kind == "turned layer":
+        return ["The vacuum of this layer is along a or b, so only the atoms are relaxed and the cell is kept. "
+                "To find the lattice constant, turn the cell so that the vacuum is along c."]
+    return []
+
+
+def group(setup: Setup) -> Setup:
+    """Put atoms of one element together, as POSCAR needs, and keep each moment with its atom."""
+    places = sorted(range(len(setup.structure)),
+                    key=lambda i: setup.elements.index(setup.structure[i].specie.symbol))
+    if places == list(range(len(places))):
+        return setup
+    if "MAGMOM" in setup.other:
+        raise ValueError("Atoms of the same element must stand together in POSCAR.")
+    structure = type(setup.structure).from_sites([setup.structure[i] for i in places])
+    return replace(setup, structure=structure,
+                   moments=None if setup.moments is None else [setup.moments[i] for i in places])
 
 
 def _noncollinear(setup: Setup) -> bool:
@@ -188,12 +225,11 @@ def vasp_package(setup: Setup, steps: list[str]) -> dict[str, str]:
     steps = [step for step in VASP_STEPS if step in steps]
     _check(setup, steps, VASP_STEPS)
     # POSCAR lists each element once, so atoms of one element must stand together.
-    order = [site.specie.symbol for site in setup.structure]
-    if sum(a != b for a, b in zip(order, order[1:], strict=False)) != len(setup.elements) - 1:
-        raise ValueError("Atoms of the same element must stand together in POSCAR.")
+    setup = group(setup)
     if "lattice" in steps:
         if not setup.slab:
-            raise ValueError("The lattice scan is for layers. The relaxation also changes a bulk cell.")
+            raise ValueError("The lattice scan is for layers with vacuum along c. The relaxation also changes a "
+                             "bulk cell.")
         if len(setup.lattice) < 5 or sorted(set(setup.lattice)) != list(setup.lattice):
             raise ValueError("The lattice scan needs at least five rising values of a.")
     hybrid = setup.other.get("LHFCALC", "F").strip(". ").upper().startswith("T")
@@ -250,14 +286,16 @@ def _incar(setup: Setup, step: str) -> str:
         ]
     lines += ["", f"# This step: {VASP_STEPS[step]}", f"EDIFF = {'1E-6' if step == 'lattice' else '1E-7'}"]
     if step == "dos":
-        lines += ["ISMEAR = -5", "NEDOS = 3001"]
+        # Tetrahedra need k-points in two or three directions.
+        lines += [*(["ISMEAR = 0", "SIGMA = 0.05"] if setup.kind in ("wire", "molecule") else ["ISMEAR = -5"]),
+                  "NEDOS = 3001"]
     elif step in ("bands", "optics"):
         lines += ["ISMEAR = 0", "SIGMA = 0.05"]
     else:
         lines += [f"ISMEAR = {smearing}", f"SIGMA = {sigma}"]
     if moving:
         lines += ["IBRION = 2", "NSW = 100", f"EDIFFG = {'-0.01' if step == 'lattice' else '-0.005'}",
-                  "ISIF = 2" if setup.slab else "ISIF = 3"]
+                  "ISIF = 3" if setup.kind == "crystal" else "ISIF = 2"]
     else:
         lines += ["IBRION = -1", "NSW = 0", "LORBIT = 11"]
     if step in ("dos", "bands", "optics"):
@@ -414,6 +452,7 @@ def _submit(setup: Setup) -> str:
 def _vasp_readme(setup: Setup, names: dict[str, str]) -> str:
     potentials = ", ".join(setup.potentials.get(e, e) for e in setup.elements)
     steps = "\n".join(f"  {folder}: {VASP_STEPS[step]}" for step, folder in names.items())
+    notes = "".join(f"\nNOTE: {note}\n" for note in kind_notes(setup))
     return f"""VASP package for {setup.structure.composition.reduced_formula}
 
 Steps
@@ -426,7 +465,7 @@ Steps
 
 POTCAR is licensed by VASP, so it is not included. run.sh joins your own files in the order of
 POSCAR: {potentials}. Or put your own POTCAR next to run.sh. Do not share the folder with POTCAR files.
-
+{notes}
 run.sh stops at the first step that fails or does not converge. Start it again to continue: finished
 steps are not repeated and no OUTCAR is overwritten.
 
@@ -527,7 +566,9 @@ def _pw_input(setup: Setup, step: str) -> str:
 
     structure, slab = setup.structure, setup.slab
     atoms, species = _species(setup)
-    calculation = {"relax": "vc-relax", "dos": "nscf"}.get(step, step)
+    # Vacuum would be closed if the cell could change freely. Only a layer along c has its own setting.
+    cell = setup.kind in ("crystal", "layer")
+    calculation = {"relax": "vc-relax" if cell else "relax", "dos": "nscf"}.get(step, step)
     lines = [
         "&CONTROL", f"  calculation = '{calculation}'",
         f"  prefix = '{structure.composition.reduced_formula}'", "  outdir = '../tmp'",
@@ -542,7 +583,7 @@ def _pw_input(setup: Setup, step: str) -> str:
         f"  ecutwfc = {setup.cutoff:g}  ! Ry; use the value advised for your pseudopotentials",
         f"  ecutrho = {setup.cutoff * 8:g}  ! 8x for ultrasoft or PAW; 4x for norm-conserving",
     ]
-    if step == "dos":
+    if step == "dos" and setup.kind not in ("wire", "molecule"):
         lines.append("  occupations = 'tetrahedra_opt'")
     else:
         # Smearing also gives the empty bands that a gap needs.
@@ -560,8 +601,10 @@ def _pw_input(setup: Setup, step: str) -> str:
                   "  dftd3_threebody = .false.  ! VASP has only the pair terms"]
     lines += ["/", "&ELECTRONS", "  conv_thr = 1.0d-9", "  mixing_beta = 0.3", "  electron_maxstep = 200", "/"]
     if step == "relax":
-        lines += ["&IONS", "/", "&CELL", "  press_conv_thr = 0.1"]
-        lines += ["  cell_dofree = '2Dxy'  ! keeps the vacuum", "/"] if slab else ["/"]
+        lines += ["&IONS", "/"]
+        if cell:
+            lines += ["&CELL", "  press_conv_thr = 0.1",
+                      *(["  cell_dofree = '2Dxy'  ! keeps the vacuum"] if slab else []), "/"]
     lines.append("ATOMIC_SPECIES")
     for name, (element, _) in species.items():
         file = setup.potentials.get(element, f"{element}.UPF")
@@ -606,8 +649,14 @@ prepare() {  # folder: writes pw.run.in with the newest structure and enough ban
                 if (line ~ /Begin final coordinates/) inside = 1
                 if (line ~ /End final coordinates/) inside = 0
                 if (inside && line ~ /^CELL_PARAMETERS|^ATOMIC_POSITIONS/) copy = 1
-                if (inside && copy) print line
+                if (inside && copy) text = text line "\n"
             }
+            # Without a change of the cell, the output has only the atoms.
+            if (text != "" && text !~ /CELL_PARAMETERS/) {
+                print
+                for (i = 0; i < 3; i++) { getline; print }
+            }
+            printf "%s", text
             exit
         }
         { print }
@@ -742,7 +791,7 @@ The cut-off for the density stays 8 times ecutwfc. If your settings are not with
 test, run.sh stops before the other steps. Paste cutoff.dat or kpoints.dat into Convergence Analysis > Typed values.
 kpoints.dat counts the points of the full grid. The smearing (degauss) is not tested: for a metal, test it too.
 """ if "converge" in names else "")
-    notes = "".join(f"\nNOTE: {note}" for note in qe_notes(setup))
+    notes = "".join(f"\nNOTE: {note}" for note in qe_notes(setup) + kind_notes(setup))
     notes = f"{notes}\n" if notes else ""
     return f"""Quantum ESPRESSO package for {setup.structure.composition.reduced_formula}
 

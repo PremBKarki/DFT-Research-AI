@@ -104,6 +104,19 @@ def layer(structure) -> tuple[float | None, float | None]:
     return (height - gap, gap) if gap > VACUUM_GAP else (None, None)
 
 
+def open_axes(structure) -> tuple[bool, bool, bool]:
+    """Return for a, b and c whether there is vacuum along it: one for a layer, two for a wire, all for a molecule."""
+    import numpy as np
+
+    vectors, found = structure.lattice.matrix, []
+    for axis in range(3):
+        area = np.linalg.norm(np.cross(vectors[axis - 2], vectors[axis - 1]))
+        places = np.sort(structure.frac_coords[:, axis] % 1.0)
+        gap = np.diff([*places, places[0] + 1]).max() * structure.lattice.volume / area
+        found.append(bool(gap > VACUUM_GAP))
+    return tuple(found)
+
+
 def vacuum_verdict(vacuum: float) -> str:
     """Say whether the vacuum of a slab is enough to separate it from its copies."""
     if vacuum >= ENOUGH_VACUUM:
@@ -183,12 +196,10 @@ def to_cif(structure) -> str:
 def kpoint_grid(structure, spacing: float) -> tuple[int, int, int]:
     """Return divisions for a spacing in 1/angstrom, as VASP does for KSPACING.
 
-    A slab gets one point along c, where there is no dispersion.
+    An axis with vacuum gets one point, because there is no dispersion along it.
     """
     grid = [
         max(1, math.ceil(length / spacing - 1e-9))
         for length in structure.lattice.reciprocal_lattice.abc
     ]
-    if layer(structure)[1] is not None:
-        grid[2] = 1
-    return tuple(grid)
+    return tuple(1 if empty else n for n, empty in zip(grid, open_axes(structure), strict=True))
